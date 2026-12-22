@@ -1,0 +1,10 @@
+2026-10-05 12:12:18.665 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-10-05 12:12:19.832 +05:30 [INF] Hosting environment: Production
+2026-10-05 12:12:19.869 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-10-05 12:12:22.652 +05:30 [INF] [CollectorOPCAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-10-05 12:12:36.040 +05:30 [INF] [CollectorOPCAE] Subscribed.
+2026-10-05 12:33:56.984 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-10-05 12:33:57.141 +05:30 [INF] Hosting environment: Production
+2026-10-05 12:33:57.146 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-10-05 12:33:57.629 +05:30 [INF] [CollectorOPCAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-10-05 12:33:57.909 +05:30 [INF] [CollectorOPCAE] Subscribed.

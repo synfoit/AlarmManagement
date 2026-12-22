@@ -1,0 +1,18 @@
+2026-10-09 10:53:07.333 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-10-09 10:53:07.421 +05:30 [INF] Hosting environment: Production
+2026-10-09 10:53:07.425 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-10-09 10:53:07.946 +05:30 [INF] [CollectorOPCAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-10-09 10:55:08.338 +05:30 [ERR] [CollectorOPCAE] Collector error.
+Opc.ConnectFailedException: E_NETWORK_ERROR
+Could not connect to server.
+ ---> System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: Server execution failed
+
+   at OpcCom.Interop.CreateInstance(Guid clsid, String hostName, NetworkCredential credential)
+   at OpcCom.Factory.Connect(URL url, ConnectData connectData)
+   --- End of inner exception stack trace ---
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-09 10:55:18.428 +05:30 [INF] [CollectorOPCAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-10-09 10:55:22.308 +05:30 [INF] [CollectorOPCAE] Subscribed.

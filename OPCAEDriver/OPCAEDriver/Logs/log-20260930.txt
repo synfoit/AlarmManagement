@@ -1,0 +1,66 @@
+2026-09-30 16:55:43.866 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-09-30 16:55:43.979 +05:30 [INF] Hosting environment: Production
+2026-09-30 16:55:43.983 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-09-30 16:55:44.377 +05:30 [INF] [SADASD] Connecting to opcae://192.168.1.14/SAsAS
+2026-09-30 16:55:46.515 +05:30 [ERR] [SADASD] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 275
+2026-09-30 16:55:56.636 +05:30 [INF] [SADASD] Connecting to opcae://192.168.1.14/SAsAS
+2026-09-30 16:55:58.702 +05:30 [ERR] [SADASD] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 275
+2026-09-30 16:56:08.720 +05:30 [INF] [SADASD] Connecting to opcae://192.168.1.14/SAsAS
+2026-09-30 16:56:10.788 +05:30 [ERR] [SADASD] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 275
+2026-09-30 16:56:20.807 +05:30 [INF] [SADASD] Connecting to opcae://192.168.1.14/SAsAS
+2026-09-30 16:56:22.881 +05:30 [ERR] [SADASD] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 275
+2026-09-30 17:00:05.933 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-09-30 17:00:06.029 +05:30 [INF] Hosting environment: Production
+2026-09-30 17:00:06.033 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-09-30 17:00:06.191 +05:30 [INF] [CollectorOPcAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-09-30 17:00:06.349 +05:30 [INF] [CollectorOPcAE] Subscribed.
+2026-09-30 17:16:20.678 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-09-30 17:16:20.727 +05:30 [INF] Hosting environment: Production
+2026-09-30 17:16:20.733 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-09-30 17:16:20.892 +05:30 [INF] [CollectorOPcAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-09-30 17:16:21.000 +05:30 [INF] [CollectorOPcAE] Subscribed.
+2026-09-30 17:53:07.471 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-09-30 17:53:07.651 +05:30 [INF] Hosting environment: Production
+2026-09-30 17:53:07.659 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-09-30 17:53:08.174 +05:30 [INF] [SUN] Connecting to opcae://192.168.1.16/SUNITA
+2026-09-30 17:53:08.174 +05:30 [INF] [CollectorOPcAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-09-30 17:53:09.195 +05:30 [INF] [CollectorOPcAE] Subscribed.
+2026-09-30 17:53:11.893 +05:30 [ERR] [SUN] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-09-30 17:53:22.092 +05:30 [INF] [SUN] Connecting to opcae://192.168.1.16/SUNITA
+2026-09-30 17:53:37.104 +05:30 [ERR] [SUN] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93

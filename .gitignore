@@ -1,0 +1,16 @@
+# Visual Studio
+**/.vs/
+**/*.user
+**/*.suo
+**/*.pubxml.user
+
+# .NET build files
+**/bin/
+**/obj/
+
+# Frontend
+**/node_modules/
+**/dist/
+
+# Logs
+**/*.log

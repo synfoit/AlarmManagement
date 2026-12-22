@@ -1,0 +1,67 @@
+2026-10-08 17:46:24.970 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-10-08 17:46:25.536 +05:30 [INF] Hosting environment: Production
+2026-10-08 17:46:25.542 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-10-08 17:46:27.181 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:46:27.181 +05:30 [INF] [CollectorOPCAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-10-08 17:46:36.047 +05:30 [INF] [CollectorOPCAE] Subscribed.
+2026-10-08 17:46:48.493 +05:30 [ERR] [tytyty] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-08 17:46:58.576 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:47:19.644 +05:30 [ERR] [tytyty] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-08 17:47:29.644 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:47:50.706 +05:30 [ERR] [tytyty] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-08 17:48:00.731 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:48:21.791 +05:30 [ERR] [tytyty] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-08 17:48:31.811 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:48:52.864 +05:30 [ERR] [tytyty] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-08 17:49:02.872 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:49:23.916 +05:30 [ERR] [tytyty] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-08 17:49:33.943 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:49:54.979 +05:30 [ERR] [tytyty] Collector error.
+System.Runtime.InteropServices.ExternalException (0x80004005): CoCreateInstanceEx: The RPC server is unavailable.
+
+   at Opc.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Ae.Server.Connect(URL url, ConnectData connectData)
+   at Opc.Server.Connect()
+   at OPCAEDriver.Worker.CollectorLoop(CollectorConfigDTO config, ChannelWriter`1 writer, CancellationToken token) in E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver\Worker.cs:line 93
+2026-10-08 17:50:04.989 +05:30 [INF] [tytyty] Connecting to opcae://192.168.1.40/SUNITA
+2026-10-08 17:50:25.835 +05:30 [INF] Application started. Press Ctrl+C to shut down.
+2026-10-08 17:50:25.934 +05:30 [INF] Hosting environment: Production
+2026-10-08 17:50:25.940 +05:30 [INF] Content root path: E:\AllProject\DotnetProject\SynfoAlarmManagement\OPCAEDriver\OPCAEDriver
+2026-10-08 17:50:26.139 +05:30 [INF] [CollectorOPCAE] Connecting to opcae://localhost/IntegrationObjects.OPCAEServer.Simulator.1
+2026-10-08 17:50:26.257 +05:30 [INF] [CollectorOPCAE] Subscribed.

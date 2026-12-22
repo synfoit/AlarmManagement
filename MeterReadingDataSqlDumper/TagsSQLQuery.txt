@@ -1,0 +1,6 @@
+﻿SELECT  [CollectorId]
+      ,[CollectorName]
+      ,[ConnectionJson]
+      ,[PollIntervalSeconds]
+      ,[BatchSize]     
+  FROM [SynfoAlarmConfiguration].[dbo].[CollectorConfig] where [SourceType] = 'Opc' and [IsActive] = 1
