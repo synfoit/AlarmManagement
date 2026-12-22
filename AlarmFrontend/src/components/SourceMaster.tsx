@@ -8,7 +8,6 @@ import React, {
   useState,
   type FormEvent,
 } from 'react';
-import Swal from 'sweetalert2';
 import {
   BiCheck,
   BiChevronDown,
@@ -19,6 +18,8 @@ import {
 } from 'react-icons/bi';
 import { createCrudApi } from '../features/lib/createCrudApi';
 import SelectDropdown from '../features/ui/SelectDropdown';
+import ConfirmDialog from '../features/ui/ConfirmDialog';
+import { ToastContainer, useToast } from '../features/ui/Toast';
 
 /* ================================================================
    TYPES
@@ -60,6 +61,14 @@ type FieldErrors = {
 };
 
 type SortKey = 'console' | 'collector' | 'count';
+
+// Data kept for the delete confirmation modal
+type DeleteTarget = {
+  consoleId: number;
+  collectorId: number;
+  consoleName: string;
+  count: number;
+};
 
 const PAGE_SIZE = 10;
 
@@ -116,12 +125,14 @@ const SourceMultiSelect: React.FC<SourceMultiSelectProps> = ({
     [options]
   );
 
+  // Debounce the search text so filtering does not run on every keystroke
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(searchText), 200);
 
     return () => window.clearTimeout(timer);
   }, [searchText]);
 
+  // Close the panel on outside click or ESC
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
       if (
@@ -179,6 +190,7 @@ const SourceMultiSelect: React.FC<SourceMultiSelectProps> = ({
     return count;
   }, [filtered, selectedSet]);
 
+  // Scroll back to the top whenever the filter changes or the panel opens
   useEffect(() => {
     setScrollTop(0);
 
@@ -223,6 +235,7 @@ const SourceMultiSelect: React.FC<SourceMultiSelectProps> = ({
     }
   };
 
+  // Virtual list window calculation
   const total = filtered.length;
 
   const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
@@ -472,6 +485,9 @@ const SourceMaster: React.FC = () => {
   const collectorApi = useMemo(() => createCrudApi('collector-configs'), []);
   const tagApi = useMemo(() => createCrudApi('CriticalTag'), []);
 
+  // Toast notifications (success / error / warning)
+  const { toasts, showToast, removeToast } = useToast();
+
   // ------------------------------------------------------------
   // DATA
   // ------------------------------------------------------------
@@ -506,6 +522,12 @@ const SourceMaster: React.FC = () => {
   const [listLoading, setListLoading] = useState(false);
 
   // ------------------------------------------------------------
+  // DELETE CONFIRMATION MODAL STATE
+  // ------------------------------------------------------------
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // ------------------------------------------------------------
   // EDIT STATE
   // ------------------------------------------------------------
   const [isEdit, setIsEdit] = useState(false);
@@ -517,7 +539,7 @@ const SourceMaster: React.FC = () => {
   // ------------------------------------------------------------
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
-  const [sortKey, setSortKey] = useState<SortKey>('console');
+  const [sortKey, setSortKey] = useState<SortKey | undefined>(undefined);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
   // ------------------------------------------------------------
@@ -716,13 +738,13 @@ const SourceMaster: React.FC = () => {
 
       setSourceMappings([]);
 
-      Swal.fire(
-        'Warning',
+      // Warning toast instead of Swal
+      showToast(
+        'warning',
         getBackendMessage(
           err,
           'Something went wrong while fetching source mappings.'
-        ),
-        'warning'
+        )
       );
     } finally {
       setListLoading(false);
@@ -935,7 +957,7 @@ const SourceMaster: React.FC = () => {
     );
 
     if (!group) {
-      Swal.fire('Error', 'Source mapping details not found.', 'error');
+      showToast('error', 'Source mapping details not found.');
 
       return;
     }
@@ -980,9 +1002,9 @@ const SourceMaster: React.FC = () => {
   // DELETE
   // API: DELETE SourceMapping/DeleteSourceMapping?sourceMappingId=3
   // ------------------------------------------------------------
-  // Row delete = ek j API call, consoleId pass thay chhe.
-  const handleDelete = async (consoleId: number, collectorId: number) => {
-    // Search filter thi list ghati hoy to pan original group lo
+  // Step 1: open the confirmation modal
+  const askDelete = (consoleId: number, collectorId: number) => {
+    // Take the original group (the list may be reduced by the search filter)
     const group = sourceMappings.find(
       (item) => item.consoleId === consoleId && item.collectorId === collectorId
     );
@@ -990,33 +1012,34 @@ const SourceMaster: React.FC = () => {
     const count = group?.sourceName.length ?? 0;
 
     if (!group || count === 0) {
-      Swal.fire('Error', 'Source mapping details not found.', 'error');
+      showToast('error', 'Source mapping details not found.');
 
       return;
     }
 
     const consoleName = consoleNameMap.get(consoleId) || `#${consoleId}`;
-    const collectorName =
-      collectorNameMap.get(collectorId) || `#${collectorId}`;
 
-    const confirm = await Swal.fire({
-      title: 'Delete source mappings?',
-      text: `All ${count.toLocaleString()} source(s) of "${consoleName} " will be removed.`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#dc2626',
-      confirmButtonText: 'Yes, delete',
-    });
+    setDeleteTarget({ consoleId, collectorId, consoleName, count });
+  };
 
-    if (!confirm.isConfirmed) {
+  // Close the modal (ignored while the delete request is running)
+  const cancelDelete = () => {
+    if (!deleting) setDeleteTarget(null);
+  };
+
+  // Step 2: confirmed -> call the delete API (one API call per row)
+  const confirmDelete = async () => {
+    if (!deleteTarget) {
       return;
     }
 
-    try {
-      setLoading(true);
+    const { consoleId, collectorId } = deleteTarget;
 
-      // Button click par ek j API call.
-      // Param nu naam sourceMappingId chhe, value ma consoleId pass thay chhe.
+    try {
+      setDeleting(true);
+
+      // One API call per button click.
+      // The query param is named sourceMappingId, but the consoleId is passed.
       const res = await sourceApi.delete<any>(
         `DeleteSourceMapping?sourceMappingId=${consoleId}`
       );
@@ -1027,27 +1050,25 @@ const SourceMaster: React.FC = () => {
         );
       }
 
+      // If the deleted group was being edited, clear the form
       if (isEdit && editingKey === groupKey(consoleId, collectorId)) {
         resetForm();
       }
 
-      await Swal.fire(
-        'Deleted!',
-        res?.data?.message || 'Source mapping deleted successfully.',
-        'success'
-      );
+      setDeleteTarget(null);
+      showToast('success', 'Source mapping deleted successfully.');
 
       await fetchSourceMappings();
     } catch (err: any) {
       console.error('Delete source mapping failed:', err);
 
-      Swal.fire(
-        'Error',
-        getBackendMessage(err, 'Failed to delete source mapping.'),
-        'error'
+      setDeleteTarget(null);
+      showToast(
+        'error',
+        getBackendMessage(err, 'Failed to delete source mapping.')
       );
     } finally {
-      setLoading(false);
+      setDeleting(false);
     }
   };
 
@@ -1109,11 +1130,8 @@ const SourceMaster: React.FC = () => {
           );
         }
 
-        await Swal.fire(
-          'Updated!',
-          res.data?.message || 'Source mapping updated successfully.',
-          'success'
-        );
+        // Message decided on the frontend, so update never shows "created"
+        showToast('success', 'Source mapping updated successfully.');
       } else {
         const createPayload = {
           consoleId: selectedConsole.value,
@@ -1136,11 +1154,9 @@ const SourceMaster: React.FC = () => {
           );
         }
 
-        await Swal.fire(
-          'Created!',
-          res.data?.message ||
-            `${selectedSourceNames.length.toLocaleString()} source(s) added successfully.`,
-          'success'
+        showToast(
+          'success',
+          `${selectedSourceNames.length.toLocaleString()} source(s) added successfully.`
         );
       }
 
@@ -1150,10 +1166,9 @@ const SourceMaster: React.FC = () => {
     } catch (err: any) {
       console.error('Save source mapping failed:', err);
 
-      Swal.fire(
-        'Error',
-        getBackendMessage(err, 'Failed to save source mapping.'),
-        'error'
+      showToast(
+        'error',
+        getBackendMessage(err, 'Failed to save source mapping.')
       );
     } finally {
       setLoading(false);
@@ -1202,7 +1217,13 @@ const SourceMaster: React.FC = () => {
     return result;
   }, [sourceMappings, deferredSearch, consoleNameMap, collectorNameMap]);
 
+  // SORT (only when the user clicks a column header)
   const sortedGroups = useMemo(() => {
+    // No column selected: keep the same order as the API response
+    if (!sortKey) {
+      return filteredGroups;
+    }
+
     const result = [...filteredGroups];
 
     result.sort((a, b) => {
@@ -1254,6 +1275,7 @@ const SourceMaster: React.FC = () => {
     return sortedGroups.slice(start, start + PAGE_SIZE);
   }, [sortedGroups, page]);
 
+  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) {
       setPage(totalPages);
@@ -1273,11 +1295,15 @@ const SourceMaster: React.FC = () => {
     setPage(1);
   };
 
+  // SORT HANDLER (asc -> desc -> original API order)
   const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
+    if (sortKey !== key) {
       setSortKey(key);
+      setSortOrder('asc');
+    } else if (sortOrder === 'asc') {
+      setSortOrder('desc');
+    } else {
+      setSortKey(undefined);
       setSortOrder('asc');
     }
 
@@ -1690,7 +1716,7 @@ const SourceMaster: React.FC = () => {
                                       group.collectorId
                                     )
                                   }
-                                  disabled={loading}
+                                  disabled={loading || deleting}
                                   className={`rounded p-1.5 transition disabled:cursor-not-allowed disabled:text-gray-400 ${
                                     isEditingRow
                                       ? 'bg-sky-100 text-sky-700'
@@ -1701,15 +1727,16 @@ const SourceMaster: React.FC = () => {
                                   <BiEdit className="text-xl" />
                                 </button>
 
+                                {/* Delete opens the confirmation modal */}
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    handleDelete(
+                                    askDelete(
                                       group.consoleId,
                                       group.collectorId
                                     )
                                   }
-                                  disabled={loading}
+                                  disabled={loading || deleting}
                                   className="rounded p-1.5 text-red-500 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:text-gray-400"
                                   title="Delete all sources of this collector"
                                 >
@@ -1758,6 +1785,33 @@ const SourceMaster: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Delete confirmation modal */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete Source Mappings?"
+        message={
+          <>
+            All{' '}
+            <strong className="text-gray-700">
+              {deleteTarget?.count.toLocaleString()}
+            </strong>{' '}
+            source(s) of{' '}
+            <strong className="text-gray-700">
+              {deleteTarget?.consoleName}
+            </strong>{' '}
+            will be removed. This action cannot be undone.
+          </>
+        }
+        confirmText="Delete"
+        cancelText="Cancel"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
+
+      {/* Top-center toast notifications */}
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };

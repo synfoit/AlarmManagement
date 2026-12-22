@@ -19,6 +19,8 @@ import { createCrudApi } from '../features/lib/createCrudApi';
 import { DataTable } from '../components/DataTable';
 // adjust this path to wherever your SelectDropdown file lives
 import SelectDropdown, { type Option } from '../features/ui/SelectDropdown';
+// Toast notifications (top-center)
+import { ToastContainer, useToast } from '../features/ui/Toast';
 
 /* ------------------------------------------------------------------ */
 /* Types */
@@ -36,7 +38,8 @@ type RuleType =
   | 'ConvertBoolean'
   | 'Lookup'
   | 'Concat'
-  | 'GMTtoIST';
+  | 'GMTtoIST'
+  | 'FILETIMEtoIST';
 
 // Same shape as backend RuleDto { Type, Parameters }
 interface Rule {
@@ -65,6 +68,8 @@ interface LookupDetail {
   id: number;
   sourceValue: string;
   targetValue: string;
+  // comes from the lookup table (not editable on this page)
+  dataType?: string;
 }
 
 interface LookupTable {
@@ -155,6 +160,7 @@ const TARGET_FIELD_RESOURCE = 'TargetField';
 const LOOKUP_RESOURCE = 'etl/lookup-tables';
 const CONFIG_RESOURCE = 'etl/configurations';
 const ETL_RESOURCE = 'etl'; // -> GET /api/etl/getConfigurations
+
 //                              -> POST /api/etl/preview
 // -> POST /api/EtlExecution/{id}/run
 const ETL_EXECUTION_RESOURCE = 'EtlExecution';
@@ -221,11 +227,81 @@ const RULE_META: Record<RuleType, { label: string; classes: string }> = {
     label: 'Convert GMT to IST',
     classes: 'border-amber-200 bg-amber-50 text-amber-700',
   },
+  FILETIMEtoIST: {
+    label: 'Convert FILETIME to IST',
+    classes: 'border-amber-200 bg-amber-50 text-amber-700',
+  },
 };
 
 const RULE_TYPES = Object.keys(RULE_META) as RuleType[];
 
 const KEEP_RULE: Rule = { type: 'Keep', parameters: {} };
+
+/* ------------------------------------------------------------------ */
+/* Lookup dataType in rule parameters                                  */
+/*                                                                     */
+/* Payload for a Lookup rule looks like this:                          */
+/*   "parameters": {                                                   */
+/*     "NOTOK": "0",                                                   */
+/*     "OK": "1",                                                      */
+/*     "DataType": "bool"                                              */
+/*   }                                                                 */
+/*                                                                     */
+/* "DataType" comes from the selected lookup table (not editable).     */
+/* ------------------------------------------------------------------ */
+
+const DATATYPE_KEY = 'DataType';
+
+function isDataTypeKey(key: string) {
+  return key.toLowerCase() === DATATYPE_KEY.toLowerCase();
+}
+
+// only the real "source -> target" pairs (DataType entry removed)
+function lookupEntries(parameters: Record<string, string>): [string, string][] {
+  return Object.entries(parameters).filter(([k]) => !isDataTypeKey(k));
+}
+
+// datatype stored in a Lookup rule ('' when none)
+function lookupDataTypeOf(parameters: Record<string, string>): string {
+  const key = Object.keys(parameters).find(isDataTypeKey);
+
+  return key ? parameters[key] : '';
+}
+
+// datatype of a lookup table = first non-empty dataType of its details
+function tableDataType(table: LookupTable): string {
+  return table.details.find((d) => d.dataType)?.dataType ?? '';
+}
+
+// A Lookup rule must always carry "DataType" in the payload.
+// Order: already in the rule -> exact matching lookup table ->
+// a lookup table that contains all the rule's source values -> "string".
+function withLookupDataType(rule: Rule, tables: LookupTable[]): Rule {
+  if (rule.type !== 'Lookup') return rule;
+
+  if (lookupDataTypeOf(rule.parameters)) return rule;
+
+  const entries = lookupEntries(rule.parameters);
+
+  const exact = tables.find((t) => String(t.id) === matchTableId(tables, rule));
+
+  const covering = tables.find(
+    (t) =>
+      entries.length > 0 &&
+      entries.every(([k]) => t.details.some((d) => d.sourceValue === k)) &&
+      tableDataType(t) !== ''
+  );
+
+  const dataType =
+    [exact, covering]
+      .map((t) => (t ? tableDataType(t) : ''))
+      .find((dt) => dt !== '') ?? 'string';
+
+  return {
+    ...rule,
+    parameters: { ...rule.parameters, [DATATYPE_KEY]: dataType },
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* Rule Engine (client-side mirror of backend ApplyRule, for preview) */
@@ -324,7 +400,11 @@ function applyRule(value: unknown, rule: Rule): unknown {
     case 'Lookup': {
       const key = isNullish(value) ? '' : String(value);
 
-      if (Object.prototype.hasOwnProperty.call(parameters, key)) {
+      // datatype entries are metadata, not lookup mappings
+      if (
+        !isDataTypeKey(key) &&
+        Object.prototype.hasOwnProperty.call(parameters, key)
+      ) {
         return parameters[key];
       }
 
@@ -534,7 +614,7 @@ function ruleLabel(rule: Rule) {
   }
 
   if (rule.type === 'Lookup') {
-    return `${base} (${Object.keys(rule.parameters).length})`;
+    return `${base} (${lookupEntries(rule.parameters).length})`;
   }
 
   return base;
@@ -625,10 +705,11 @@ function sampleFor(dataType: string, nullable: boolean): unknown[] {
 }
 
 // rows of an existing saved Lookup rule (empty when creating a new rule)
+// datatype entries are read back into each row's dataType
 function lookupRowsFromRule(rule?: Rule): LookupRow[] {
   if (!rule) return [];
 
-  return Object.entries(rule.parameters).map(([key, value]) => ({
+  return lookupEntries(rule.parameters).map(([key, value]) => ({
     id: uid(),
     key,
     value,
@@ -648,7 +729,7 @@ function rowsFromTable(table: LookupTable): LookupRow[] {
 function matchTableId(tables: LookupTable[], rule?: Rule): string {
   if (!rule || rule.type !== 'Lookup') return '';
 
-  const entries = Object.entries(rule.parameters);
+  const entries = lookupEntries(rule.parameters);
 
   const match = tables.find(
     (t) =>
@@ -808,6 +889,9 @@ export default function ParsingConfig(): JSX.Element {
     []
   );
 
+  // Toast notifications (success / error / warning)
+  const { toasts, showToast, removeToast } = useToast();
+
   const topRef = useRef<HTMLDivElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
 
@@ -854,6 +938,8 @@ export default function ParsingConfig(): JSX.Element {
   const [draftLookup, setDraftLookup] = useState<LookupRow[]>(() =>
     lookupRowsFromRule()
   );
+  // datatype of the chosen lookup table (sent as "DataType", not editable)
+  const [draftLookupDataType, setDraftLookupDataType] = useState('');
 
   /* -------------------------------------------------------------- */
   /* State : Incremental / Save / Run */
@@ -863,13 +949,9 @@ export default function ParsingConfig(): JSX.Element {
   const [trackBy, setTrackBy] = useState('');
 
   const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
 
   // ETL run that is triggered right after a successful save
   const [running, setRunning] = useState(false);
-  const [runMessage, setRunMessage] = useState<string | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
 
   // id of the saved configuration being edited (null = creating a new one)
   const [editingConfigId, setEditingConfigId] = useState<number | null>(null);
@@ -901,8 +983,9 @@ export default function ParsingConfig(): JSX.Element {
 
   const [listSearch, setListSearch] = useState('');
   const [listPage, setListPage] = useState(1);
-  const [listSortKey, setListSortKey] =
-    useState<keyof SavedConfigRow>('collectorName');
+  const [listSortKey, setListSortKey] = useState<
+    keyof SavedConfigRow | undefined
+  >(undefined);
   const [listSortOrder, setListSortOrder] = useState<'asc' | 'desc'>('asc');
 
   const [viewConfig, setViewConfig] = useState<SavedConfig | null>(null);
@@ -985,8 +1068,8 @@ export default function ParsingConfig(): JSX.Element {
       setSourceError(null);
 
       try {
-        const res = await Api.get<Collector[]>('?includeInactive=false');
-        const list = res?.data ?? [];
+        const res = await EtlApi.get<unknown>('getCollectorListForParsing');
+        const list = asList<Collector>(res?.data);
 
         if (cancelled) return;
 
@@ -1015,7 +1098,7 @@ export default function ParsingConfig(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [Api, collectorsReload]);
+  }, [EtlApi, collectorsReload]);
 
   /* -------------------------------------------------------------- */
   /* Row Table Columns API (runs when collector changes)             */
@@ -1316,7 +1399,7 @@ export default function ParsingConfig(): JSX.Element {
       .filter(
         (m) =>
           (m.rule.type === 'Lookup' &&
-            Object.keys(m.rule.parameters).length === 0) ||
+            lookupEntries(m.rule.parameters).length === 0) ||
           (m.rule.type === 'DefaultIfEmpty' && !('value' in m.rule.parameters))
       )
       .map(
@@ -1426,6 +1509,9 @@ export default function ParsingConfig(): JSX.Element {
       lookupRowsFromRule(rule?.type === 'Lookup' ? rule : undefined)
     );
     setDraftLookupTableId(matchTableId(lookupTables, rule));
+    setDraftLookupDataType(
+      rule?.type === 'Lookup' ? lookupDataTypeOf(rule.parameters) : ''
+    );
   };
 
   const startRuleEdit = (mappingId: number) => {
@@ -1458,8 +1544,13 @@ export default function ParsingConfig(): JSX.Element {
 
     if (draftType === 'Lookup') {
       draftLookup.forEach((r) => {
-        if (r.key !== '') parameters[r.key] = r.value;
+        if (r.key !== '' && !isDataTypeKey(r.key)) parameters[r.key] = r.value;
       });
+
+      // datatype of the lookup table is sent along (not editable in UI)
+      if (draftLookupDataType) {
+        parameters[DATATYPE_KEY] = draftLookupDataType;
+      }
     }
 
     return { type: draftType, parameters };
@@ -1473,16 +1564,18 @@ export default function ParsingConfig(): JSX.Element {
     cancelRuleEdit();
   };
 
-  // picking a lookup table fills the rows from its details
+  // picking a lookup table fills the rows + its dataType
   const selectLookupTable = (id: string) => {
     setDraftLookupTableId(id);
 
     const table = lookupTables.find((t) => String(t.id) === id);
 
     setDraftLookup(table ? rowsFromTable(table) : []);
+    setDraftLookupDataType(table ? tableDataType(table) : '');
   };
 
   // any manual row change means the rows no longer match the selected table
+  // (the DataType of the picked table is kept)
   const updateLookupRow = (id: number, patch: Partial<LookupRow>) => {
     setDraftLookupTableId('');
     setDraftLookup((prev) =>
@@ -1509,10 +1602,6 @@ export default function ParsingConfig(): JSX.Element {
 
     setEditingConfigId(cfg.id);
     setEditingConfigName(cfg.collectorName);
-    setSaveMessage(null);
-    setSaveError(null);
-    setRunMessage(null);
-    setRunError(null);
 
     // preview now follows the config being edited
     setPreviewConfigId(null);
@@ -1543,7 +1632,17 @@ export default function ParsingConfig(): JSX.Element {
     setEditingConfigName('');
     setIncremental(true);
 
+    // preview of the edited / previewed config is cleared too
+    setPreviewConfigId(null);
+    setPreviewConfigName('');
+    setApiPreview(null);
+    setPreviewApiError(null);
+
+    setColumnSearch('');
     cancelRuleEdit();
+
+    // back to the default collector (the first one), same as a page refresh
+    setCollectorId(collectors[0] ? String(collectors[0].collectorId) : '');
 
     // reload the schema so the wizard goes back to a fresh, default state
     setSchemaReload((n) => n + 1);
@@ -1569,10 +1668,12 @@ export default function ParsingConfig(): JSX.Element {
         sourceColumn: m.source,
         targetColumn: m.target.trim(),
         rules: [
-          {
-            type: m.rule.type,
-            parameters: m.rule.parameters,
-          },
+          (() => {
+            // Lookup rules always get "DataType" in parameters
+            const rule = withLookupDataType(m.rule, lookupTables);
+
+            return { type: rule.type, parameters: rule.parameters };
+          })(),
         ],
       })),
     };
@@ -1633,8 +1734,6 @@ export default function ParsingConfig(): JSX.Element {
 
   const runEtl = async (configId: number) => {
     setRunning(true);
-    setRunMessage(null);
-    setRunError(null);
 
     try {
       // if your backend expects GET for this endpoint, use:
@@ -1647,14 +1746,17 @@ export default function ParsingConfig(): JSX.Element {
       const data = res?.data as Partial<EtlRunResponse> | undefined;
 
       if (data && data.success === false) {
-        setRunError(data.message ?? 'ETL execution failed.');
+        showToast('error', data.message ?? 'ETL execution failed.');
       } else {
-        setRunMessage(data?.message ?? 'ETL execution completed successfully.');
+        showToast(
+          'success',
+          data?.message ?? 'ETL execution completed successfully.'
+        );
       }
     } catch (err) {
       console.error('ETL run failed:', err);
 
-      setRunError(errorMessage(err, 'ETL execution failed'));
+      showToast('error', errorMessage(err, 'ETL execution failed'));
     } finally {
       setRunning(false);
     }
@@ -1672,10 +1774,6 @@ export default function ParsingConfig(): JSX.Element {
     const previousId = editingConfigId;
 
     setSaving(true);
-    setSaveMessage(null);
-    setSaveError(null);
-    setRunMessage(null);
-    setRunError(null);
 
     let savedId: number | null = null;
 
@@ -1691,7 +1789,9 @@ export default function ParsingConfig(): JSX.Element {
       // id comes from the save response; when editing fall back to the old id
       savedId = extractConfigId(res?.data) ?? (wasEditing ? previousId : null);
 
-      setSaveMessage(
+      // Success toast (message decided on the frontend)
+      showToast(
+        'success',
         wasEditing
           ? 'Configuration updated successfully.'
           : 'Configuration saved successfully.'
@@ -1704,7 +1804,7 @@ export default function ParsingConfig(): JSX.Element {
     } catch (err) {
       console.error('Save configuration failed:', err, payload);
 
-      setSaveError(errorMessage(err, 'Failed to save configuration'));
+      showToast('error', errorMessage(err, 'Failed to save configuration'));
     } finally {
       setSaving(false);
     }
@@ -1751,7 +1851,11 @@ export default function ParsingConfig(): JSX.Element {
     );
   }, [configRows, listSearch]);
 
+  // SORT (only when the user clicks a column header)
   const sortedRows = useMemo(() => {
+    // No column selected: keep the same order as the API response
+    if (!listSortKey) return filteredRows;
+
     const result = [...filteredRows];
 
     result.sort((a, b) => {
@@ -1783,11 +1887,15 @@ export default function ParsingConfig(): JSX.Element {
     if (listPage > listTotalPages) setListPage(listTotalPages);
   }, [listPage, listTotalPages]);
 
+  // SORT HANDLER (asc -> desc -> original API order)
   const handleListSort = (key: keyof SavedConfigRow) => {
-    if (listSortKey === key) {
-      setListSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
+    if (listSortKey !== key) {
       setListSortKey(key);
+      setListSortOrder('asc');
+    } else if (listSortOrder === 'asc') {
+      setListSortOrder('desc');
+    } else {
+      setListSortKey(undefined);
       setListSortOrder('asc');
     }
 
@@ -1822,44 +1930,11 @@ export default function ParsingConfig(): JSX.Element {
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-3">
-          {saveMessage && (
-            <span className="text-[13px] text-emerald-700">{saveMessage}</span>
-          )}
-
-          {saveError && (
-            <span
-              className="max-w-[360px] truncate text-[13px] text-red-600"
-              title={saveError}
-            >
-              {saveError}
-            </span>
-          )}
-
           {/* ETL run status (after save) */}
           {running && (
             <span className="flex items-center gap-1.5 text-[13px] text-sky-700">
               <RefreshCw size={14} className="animate-spin" />
               Running ETL…
-            </span>
-          )}
-
-          {runMessage && (
-            <span
-              className="flex max-w-[420px] items-center gap-1.5 truncate text-[13px] font-medium text-emerald-700"
-              title={runMessage}
-            >
-              <CheckCircle2 size={15} className="shrink-0" />
-              <span className="truncate">{runMessage}</span>
-            </span>
-          )}
-
-          {runError && (
-            <span
-              className="flex max-w-[420px] items-center gap-1.5 truncate text-[13px] font-medium text-red-600"
-              title={runError}
-            >
-              <XCircle size={15} className="shrink-0" />
-              <span className="truncate">{runError}</span>
             </span>
           )}
 
@@ -2192,7 +2267,7 @@ export default function ParsingConfig(): JSX.Element {
           {/* ==================================================== */}
 
           <div className="flex min-w-0 flex-col gap-2">
-            <SectionCard title="Rule Builder">
+            <SectionCard title="3. Rule Builder">
               <div className="space-y-3">
                 {editingMapping ? (
                   <div className="rounded bg-sky-50 px-2 py-1.5 text-[13px] text-sky-700">
@@ -2855,9 +2930,11 @@ export default function ParsingConfig(): JSX.Element {
 
                           {rule.type === 'Lookup' && (
                             <div className="mt-1 text-[11px] text-slate-400">
-                              {Object.entries(rule.parameters)
+                              {lookupEntries(rule.parameters)
                                 .map(([k, v]) => `${k} → ${v}`)
                                 .join(' · ')}
+                              {lookupDataTypeOf(rule.parameters) &&
+                                ` · DataType: ${lookupDataTypeOf(rule.parameters)}`}
                             </div>
                           )}
                         </td>
@@ -2900,6 +2977,9 @@ export default function ParsingConfig(): JSX.Element {
           </div>
         </div>
       )}
+
+      {/* Top-center toast notifications */}
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   );
 }

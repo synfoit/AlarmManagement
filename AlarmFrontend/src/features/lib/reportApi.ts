@@ -876,3 +876,168 @@ export async function getAlarmKpiReport(
     })),
   };
 }
+
+/* ================================================================== */
+/*  SHIFT-WISE ALARM SUMMARY                                          */
+/*  GET AlarmKPI/ShiftWiseAlarmSummary                                */
+/*  Single date (SelectedDate) + connector. No plant/area/console.    */
+/* ================================================================== */
+
+const ShiftWiseApi = createCrudApi('AlarmKPI');
+
+export interface ShiftWiseQuery extends CollectorFilter {
+  startDate: string;
+}
+
+export interface ShiftWiseSummary {
+  shiftNo: number;
+  shiftName: string;
+  alarmCount: number;
+  floodEvents: number;
+  floodMinutes: number;
+  floodPercent: number;
+  standingAlarms: number;
+  chatteringSources: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface ShiftWiseBadActor {
+  shiftNo: number;
+  rank: number;
+  sourceName: string;
+}
+
+export interface ShiftWiseFloodEvent {
+  shiftNo: number;
+  eventId: number;
+  start: string;
+  end: string;
+  durationMinutes: number;
+  floodedBuckets: number;
+  peakAlarmCount: number;
+}
+
+export interface ShiftWiseChattering {
+  shiftNo: number;
+  sourceName: string;
+  chatteringCount: number;
+}
+
+export interface ShiftWiseReportData {
+  selectedDate: string;
+  shifts: ShiftWiseSummary[];
+  badActors: ShiftWiseBadActor[];
+  floodEvents: ShiftWiseFloodEvent[];
+  chattering: ShiftWiseChattering[];
+}
+
+interface ShiftWiseApiPayload {
+  selectedDate?: string;
+  shiftSummaries?: {
+    shiftNo: number;
+    shiftName: string;
+    alarmCount: number;
+    alarmFloodEventGenerateCount: number;
+    totalFloodMinutes: number;
+    floodConditionPercentage: number;
+    standingAlarmCount: number;
+    chatteringSourceCount: number;
+    criticalPriorityCount: number;
+    highPriorityCount: number;
+    mediumPriorityCount: number;
+    lowPriorityCount: number;
+  }[];
+  badActors?: { shiftNo: number; badActorRank: number; sourceName: string }[];
+  floodEvents?: {
+    shiftNo: number;
+    floodEventID: number;
+    floodStart: string;
+    floodEnd: string;
+    durationMinutes: number;
+    floodedBuckets: number;
+    peakAlarmCount: number;
+  }[];
+  chatteringSources?: {
+    shiftNo: number;
+    sourceName: string;
+    chatteringCount: number;
+  }[];
+}
+
+interface ShiftWiseApiResponse extends ShiftWiseApiPayload {
+  data?: ShiftWiseApiPayload;
+}
+
+const toNum = (value: unknown): number => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+};
+
+export async function getShiftWiseAlarmSummaryReport(
+  query: ShiftWiseQuery
+): Promise<ShiftWiseReportData> {
+  if (query.collectorId === undefined || !query.collectorName) {
+    throw new Error('Please select a connector');
+  }
+
+  const params = new URLSearchParams();
+  params.set('SelectedDate', query.startDate);
+  params.set('CollectorId', String(query.collectorId));
+  params.set('CollectorName', query.collectorName);
+
+  const response = await ShiftWiseApi.get<ShiftWiseApiResponse>(
+    `ShiftWiseAlarmSummary?${params.toString()}`
+  );
+
+  const body = response.data;
+  // response can be top-level or wrapped in { data: {...} }
+  const payload: ShiftWiseApiPayload = body?.shiftSummaries
+    ? body
+    : (body?.data ?? {});
+
+  return {
+    selectedDate: payload.selectedDate ?? query.startDate,
+
+    shifts: (payload.shiftSummaries ?? [])
+      .map((s) => ({
+        shiftNo: toNum(s.shiftNo),
+        shiftName: s.shiftName ?? '',
+        alarmCount: toNum(s.alarmCount),
+        floodEvents: toNum(s.alarmFloodEventGenerateCount),
+        floodMinutes: toNum(s.totalFloodMinutes),
+        floodPercent: toNum(s.floodConditionPercentage),
+        standingAlarms: toNum(s.standingAlarmCount),
+        chatteringSources: toNum(s.chatteringSourceCount),
+        critical: toNum(s.criticalPriorityCount),
+        high: toNum(s.highPriorityCount),
+        medium: toNum(s.mediumPriorityCount),
+        low: toNum(s.lowPriorityCount),
+      }))
+      .sort((a, b) => a.shiftNo - b.shiftNo),
+
+    badActors: (payload.badActors ?? []).map((b) => ({
+      shiftNo: toNum(b.shiftNo),
+      rank: toNum(b.badActorRank),
+      sourceName: b.sourceName ?? '-',
+    })),
+
+    floodEvents: (payload.floodEvents ?? []).map((f) => ({
+      shiftNo: toNum(f.shiftNo),
+      eventId: toNum(f.floodEventID),
+      start: f.floodStart,
+      end: f.floodEnd,
+      durationMinutes: toNum(f.durationMinutes),
+      floodedBuckets: toNum(f.floodedBuckets),
+      peakAlarmCount: toNum(f.peakAlarmCount),
+    })),
+
+    chattering: (payload.chatteringSources ?? []).map((c) => ({
+      shiftNo: toNum(c.shiftNo),
+      sourceName: c.sourceName ?? '-',
+      chatteringCount: toNum(c.chatteringCount),
+    })),
+  };
+}

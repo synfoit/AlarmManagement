@@ -1,12 +1,15 @@
 // src/pages/UserMaster.tsx
 import React, { useState, useEffect, type FormEvent } from 'react';
-import Swal from 'sweetalert2';
 import { useNavigate, useParams } from 'react-router-dom';
 import { createCrudApi } from '../features/lib/createCrudApi';
 import type { User } from '../features/interfaces/user-types';
 import SelectDropdown from '../features/ui/SelectDropdown';
+import { ToastContainer, useToast } from '../features/ui/Toast';
 
 type FieldErrors = Partial<Record<keyof User, string>>;
+
+// Delay (ms) before redirecting, so the user can see the toast message
+const REDIRECT_DELAY = 1500;
 
 const UserMaster: React.FC = () => {
   const userApi = React.useMemo(() => createCrudApi('Users'), []);
@@ -14,6 +17,10 @@ const UserMaster: React.FC = () => {
   const navigate = useNavigate();
   const isEdit = Boolean(id);
 
+  // Toast notifications (success / error / warning)
+  const { toasts, showToast, removeToast } = useToast();
+
+  // Logged-in user info (used for permission checks)
   const currentRole = (localStorage.getItem('role') || '').toLowerCase();
   const currentUserId = Number(localStorage.getItem('userId') || 0);
   const isSuperAdmin = currentRole === 'superadmin';
@@ -24,6 +31,7 @@ const UserMaster: React.FC = () => {
     { value: 'manager', label: 'Manager' },
     { value: 'superadmin', label: 'Super Admin' },
   ];
+  // Only SuperAdmin can see / assign the SuperAdmin role
   const availableRoleOptions = isSuperAdmin
     ? allRoleOptions
     : allRoleOptions.filter((o) => o.value !== 'superadmin');
@@ -44,11 +52,13 @@ const UserMaster: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Engineers are not allowed to add new users
     if (!isEdit && isEngineer) {
-      Swal.fire('Access Denied', 'Engineer cannot add new users.', 'warning');
-      navigate('/user-list');
+      showToast('warning', 'Engineer cannot add new users.');
+      setTimeout(() => navigate('/user-list'), REDIRECT_DELAY);
       return;
     }
+    // Edit mode: load existing user details
     if (isEdit && id) {
       (async () => {
         try {
@@ -56,7 +66,7 @@ const UserMaster: React.FC = () => {
           setFormData({ ...res.data, password: '' });
         } catch (err) {
           console.error('Failed to load user:', err);
-          Swal.fire('Error', 'Failed to load user', 'error');
+          showToast('error', 'Failed to load user.');
         }
       })();
     }
@@ -67,6 +77,8 @@ const UserMaster: React.FC = () => {
   const isOwnAccount = isEdit && editingUserId === currentUserId;
   const editingExistingSuperAdmin =
     (formData.role || '').toLowerCase() === 'superadmin' && !isSuperAdmin;
+  // Role dropdown is locked for non-superadmin editing a superadmin,
+  // or for an engineer editing their own account
   const disableRoleSelect =
     editingExistingSuperAdmin || (currentRole === 'engineer' && isOwnAccount);
 
@@ -75,6 +87,7 @@ const UserMaster: React.FC = () => {
   const validateEmail = (email: string) =>
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
+  // Returns an error message for a single field ('' means valid)
   const validateField = (name: keyof User, value: string): string => {
     const val = (value || '').trim();
 
@@ -96,6 +109,7 @@ const UserMaster: React.FC = () => {
       case 'role':
         return val ? '' : 'Role cannot be blank';
       case 'password':
+        // Password is required only when adding a new user
         if (!isEdit && !val) return 'Password cannot be blank';
         return '';
       default:
@@ -103,6 +117,7 @@ const UserMaster: React.FC = () => {
     }
   };
 
+  // Update form state and validate the changed field live
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
@@ -114,10 +129,11 @@ const UserMaster: React.FC = () => {
     }));
   };
 
+  // Role dropdown change handler
   const handleRoleChange = (selected: any) => {
     if (disableRoleSelect) return;
     if (!isSuperAdmin && selected?.value === 'superadmin') {
-      Swal.fire('Permission', 'You cannot assign SuperAdmin role', 'error');
+      showToast('error', 'You cannot assign SuperAdmin role.');
       return;
     }
     const value = selected?.value || '';
@@ -125,6 +141,7 @@ const UserMaster: React.FC = () => {
     setErrors((prev) => ({ ...prev, role: validateField('role', value) }));
   };
 
+  // Validate every field before submit
   const validateAll = (): boolean => {
     const fieldsToCheck: (keyof User)[] = [
       'firstName',
@@ -161,20 +178,23 @@ const UserMaster: React.FC = () => {
     setLoading(true);
     try {
       if (isEdit && id) {
+        // Update existing user
         const payload = { ...formData } as Partial<User>;
         if (!payload.password?.trim()) delete (payload as any).password;
         await userApi.post('Update', formData);
-        Swal.fire('User Updated!', '', 'success');
+        showToast('success', 'User updated successfully.');
       } else {
+        // Create new user (non-superadmin cannot create a superadmin)
         if (!isSuperAdmin && formData.role?.toLowerCase() === 'superadmin') {
-          Swal.fire('Permission', 'You cannot assign SuperAdmin role', 'error');
+          showToast('error', 'You cannot assign SuperAdmin role.');
           setLoading(false);
           return;
         }
         await userApi.post('Register', formData);
-        Swal.fire('User Created!', '', 'success');
+        showToast('success', 'User created successfully.');
       }
-      navigate('/user-list');
+      // Redirect after a short delay so the success toast stays visible
+      setTimeout(() => navigate('/user-list'), REDIRECT_DELAY);
     } catch (err: any) {
       console.error('API error:', err);
       const backendMessage =
@@ -188,10 +208,12 @@ const UserMaster: React.FC = () => {
     }
   };
 
+  // Move focus to the next field using tabindex
   const focusNext = (idx: number) => {
     document.querySelector<HTMLElement>(`[tabindex="${idx + 1}"]`)?.focus();
   };
 
+  // Enter key moves to the next field instead of submitting
   const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -199,6 +221,7 @@ const UserMaster: React.FC = () => {
     }
   };
 
+  // Focus the first field when the page opens
   useEffect(() => {
     document.querySelector<HTMLElement>(`[tabindex="0"]`)?.focus();
   }, []);
@@ -359,6 +382,7 @@ const UserMaster: React.FC = () => {
             </button>
           </div>
 
+          {/* Backend error message shown inside the form */}
           {error && (
             <div className="px-6 py-3 font-semibold rounded bg-red-100 text-red-600 col-span-full">
               {error}
@@ -366,6 +390,9 @@ const UserMaster: React.FC = () => {
           )}
         </form>
       </div>
+
+      {/* Top-right toast notifications */}
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };

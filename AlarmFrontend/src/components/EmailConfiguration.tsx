@@ -1,3 +1,5 @@
+// src/pages/EmailConfigurationPage.tsx
+
 import React, {
   useEffect,
   useMemo,
@@ -5,7 +7,6 @@ import React, {
   useState,
   type FormEvent,
 } from 'react';
-import Swal from 'sweetalert2';
 import Select, {
   type MultiValue,
   type SingleValue,
@@ -23,6 +24,8 @@ import {
 
 import { DataTable } from '../components/DataTable';
 import { createCrudApi } from '../features/lib/createCrudApi';
+import ConfirmDialog from '../features/ui/ConfirmDialog';
+import { ToastContainer, useToast } from '../features/ui/Toast';
 
 // ============================================================
 // TYPES
@@ -33,7 +36,8 @@ type SelectOption = {
   label: string;
 };
 
-// Ek report ek collector sathe bandhelo hoy chhe (same reportId alag collector ma pan hoy shake)
+// A report is always tied to one collector
+// (the same reportId can exist under different collectors)
 type SelectedReport = {
   collectorId: number;
   reportId: number;
@@ -104,14 +108,6 @@ type EmailListKey = 'toEmails' | 'ccEmails' | 'bccEmails';
 
 const PAGE_SIZE = 10;
 
-/*
- * Backend GetById ma password base64 (MTIz = 123) avto hoy chhe.
- * - Edit time e form ma decode kri ne batavie chhie.
- * - Save time e backend jo pote encode kri ne store kre chhe to false rakho.
- * - Jo backend ne base64 j joie to true kri do.
- */
-const ENCODE_PASSWORD_BASE64 = true;
-
 const REPORT_FORMAT_OPTIONS: SelectOption[] = [
   { value: 'PDF', label: 'PDF' },
   // { value: 'Excel', label: 'Excel' },
@@ -150,35 +146,17 @@ const isValidEmail = (value: string): boolean => {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 };
 
-const decodePassword = (value?: string | null): string => {
-  if (!value) return '';
-
-  try {
-    return atob(value);
-  } catch {
-    return value;
-  }
-};
-
-const encodePassword = (value: string): string => {
-  if (!ENCODE_PASSWORD_BASE64) return value;
-
-  try {
-    return btoa(value);
-  } catch {
-    return value;
-  }
-};
-
 const reportKey = (collectorId: number, reportId: number): string =>
   `${collectorId}-${reportId}`;
 
 // API response -> form model
+// NOTE: the password is used exactly as the backend sends it
+// (no encode / decode on the frontend).
 const mapApiToConfig = (item: any): EmailConfiguration => ({
   id: item?.id ?? 0,
 
   fromEmail: String(item?.fromEmail ?? '').trim(),
-  password: decodePassword(item?.fromPassword),
+  password: String(item?.fromPassword ?? ''),
 
   toEmails: (item?.toMailL ?? []).map((x: any) => x?.tomail).filter(Boolean),
 
@@ -278,7 +256,7 @@ const selectStyles: StylesConfig<any, boolean> = {
 
 // ============================================================
 // MULTI EMAIL INPUT (chips)
-// Type kro -> Enter / comma / space / Tab / blur -> chip bani jase
+// Type an email -> Enter / comma / space / Tab / blur -> it becomes a chip
 // ============================================================
 
 type MultiEmailInputProps = {
@@ -329,7 +307,7 @@ const MultiEmailInput: React.FC<MultiEmailInputProps> = ({
       onChange([...value, ...valid]);
     }
 
-    // Invalid text input ma rehva do jethi user sudhari shake
+    // Keep the invalid text in the input so the user can correct it
     setInputValue(invalid.join(', '));
 
     if (invalid.length) {
@@ -356,7 +334,7 @@ const MultiEmailInput: React.FC<MultiEmailInputProps> = ({
       onInputChange={(text, meta) => {
         if (meta.action !== 'input-change') return;
 
-        // comma / semicolon / space / paste -> turant chips
+        // comma / semicolon / space / paste -> create chips immediately
         if (/[,;\s]/.test(text)) {
           commit(text);
         } else {
@@ -381,17 +359,14 @@ const MultiEmailInput: React.FC<MultiEmailInputProps> = ({
 };
 
 // ============================================================
-// REPORT MULTI SELECT (checkbox + search, grouped by collector)
-// ============================================================
-
-// ============================================================
 // TRUNCATED TABLE CELL
-// Width thi vadhare hoy to "..." batave, hover par full content tooltip ma
+// Shows "..." when the text is wider than the cell,
+// and the full content in a tooltip on hover
 // ============================================================
 
 type TruncatedCellProps = {
   text: string;
-  lines?: string[]; // tooltip ma alag-alag line batavva mate (report list)
+  lines?: string[]; // shows each item on its own line in the tooltip (e.g. report list)
   widthClass?: string;
 };
 
@@ -408,7 +383,7 @@ const TruncatedCell: React.FC<TruncatedCellProps> = ({
   const showTip = () => {
     const el = ref.current;
 
-    // Content puru fit thay chhe to tooltip nathi joitu
+    // The content fits completely, so no tooltip is needed
     if (!el || el.scrollWidth <= el.clientWidth) return;
 
     const rect = el.getBoundingClientRect();
@@ -443,6 +418,10 @@ const TruncatedCell: React.FC<TruncatedCellProps> = ({
     </>
   );
 };
+
+// ============================================================
+// REPORT MULTI SELECT (checkbox + search, grouped by collector)
+// ============================================================
 
 type ReportMultiSelectProps = {
   groups: ReportGroup[];
@@ -498,7 +477,7 @@ const ReportMultiSelect: React.FC<ReportMultiSelectProps> = ({
   const chipLabel = (r: SelectedReport) =>
     `${collectorNameMap.get(r.collectorId) ?? `#${r.collectorId}`}: ${r.reportName}`;
 
-  // SEARCH (collector name ya report name bane par chale)
+  // SEARCH (works on both collector name and report name)
   const filteredGroups = useMemo(() => {
     const text = searchText.trim().toLowerCase();
 
@@ -784,6 +763,9 @@ const EmailConfigurationPage: React.FC = () => {
   // Base: /api/Automail
   const emailApi = useMemo(() => createCrudApi('Automail'), []);
 
+  // Toast notifications (success / error / warning)
+  const { toasts, showToast, removeToast } = useToast();
+
   // ============================================================
   // STATE
   // ============================================================
@@ -810,10 +792,18 @@ const EmailConfigurationPage: React.FC = () => {
 
   const [page, setPage] = useState(1);
 
-  const [sortKey, setSortKey] =
-    useState<keyof EmailConfigurationRow>('fromEmail');
+  const [sortKey, setSortKey] = useState<
+    keyof EmailConfigurationRow | undefined
+  >(undefined);
 
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  // Delete confirmation modal state
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: number;
+    fromEmail: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // ============================================================
   // BACKEND MESSAGE
@@ -858,13 +848,13 @@ const EmailConfigurationPage: React.FC = () => {
 
       setEmailConfigurations([]);
 
-      Swal.fire(
-        'Warning',
+      // Warning toast instead of Swal
+      showToast(
+        'warning',
         getBackendMessage(
           err,
           'Something went wrong while fetching email configurations.'
-        ),
-        'warning'
+        )
       );
     } finally {
       setListLoading(false);
@@ -926,11 +916,7 @@ const EmailConfigurationPage: React.FC = () => {
 
       setReportGroups([]);
 
-      Swal.fire(
-        'Warning',
-        getBackendMessage(err, 'Failed to load reports.'),
-        'warning'
-      );
+      showToast('warning', getBackendMessage(err, 'Failed to load reports.'));
     } finally {
       setReportLoading(false);
     }
@@ -1039,7 +1025,8 @@ const EmailConfigurationPage: React.FC = () => {
   // REPORT MULTI SELECT (grouped by collector)
   // ============================================================
 
-  // collectorId + reportId nu composite key => same report alag collector ma pan select thai shake
+  // The collectorId + reportId composite key lets the same report
+  // be selected under different collectors
   const allReportOptions = useMemo(
     () => reportGroups.flatMap((group) => [...group.options]),
     [reportGroups]
@@ -1049,7 +1036,7 @@ const EmailConfigurationPage: React.FC = () => {
     setFormData((prev) => ({
       ...prev,
       reports,
-      // top-level collectorId = pehla select kareli report no collector
+      // top-level collectorId = collector of the first selected report
       collectorId: reports.length ? reports[0].collectorId : 0,
     }));
 
@@ -1092,7 +1079,7 @@ const EmailConfigurationPage: React.FC = () => {
   };
 
   // ============================================================
-  // EDIT - GET BY ID
+  // EDIT - GET BY ID (fills the form at the top of the page)
   // GET /api/Automail/GetAutoMailConfigById?id=2
   // ============================================================
 
@@ -1107,7 +1094,7 @@ const EmailConfigurationPage: React.FC = () => {
       const config = res?.data?.data ?? res?.data ?? null;
 
       if (!config) {
-        Swal.fire('Error', 'Email configuration details not found.', 'error');
+        showToast('error', 'Email configuration details not found.');
         return;
       }
 
@@ -1119,14 +1106,14 @@ const EmailConfigurationPage: React.FC = () => {
       setIsEdit(true);
       setEditingId(mapped.id || id);
 
+      // Scroll up so the user can see the edit form
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       console.error('Failed to load email configuration:', err);
 
-      Swal.fire(
-        'Error',
-        getBackendMessage(err, 'Failed to load email configuration details.'),
-        'error'
+      showToast(
+        'error',
+        getBackendMessage(err, 'Failed to load email configuration details.')
       );
     } finally {
       setLoading(false);
@@ -1148,7 +1135,9 @@ const EmailConfigurationPage: React.FC = () => {
       id: isEdit && editingId ? editingId : 0,
 
       fromEmail: formData.fromEmail.trim(),
-      fromPassword: encodePassword(formData.password),
+
+      // Sent exactly as typed (no encode on the frontend)
+      fromPassword: formData.password,
 
       subject: formData.subject.trim(),
       body: formData.body.trim(),
@@ -1185,14 +1174,12 @@ const EmailConfigurationPage: React.FC = () => {
         await emailApi.post('AddAutoMailConfig', payload);
       }
 
-      await Swal.fire(
-        isEdit
-          ? 'Email Configuration Updated!'
-          : 'Email Configuration Created!',
+      // Success toast (non-blocking, so the form resets right away)
+      showToast(
+        'success',
         isEdit
           ? 'Email configuration updated successfully.'
-          : 'Email configuration added successfully.',
-        'success'
+          : 'Email configuration added successfully.'
       );
 
       resetForm();
@@ -1201,10 +1188,9 @@ const EmailConfigurationPage: React.FC = () => {
     } catch (err: any) {
       console.error('Save email configuration failed:', err);
 
-      Swal.fire(
-        'Error',
-        getBackendMessage(err, 'Failed to save email configuration.'),
-        'error'
+      showToast(
+        'error',
+        getBackendMessage(err, 'Failed to save email configuration.')
       );
     } finally {
       setLoading(false);
@@ -1216,50 +1202,46 @@ const EmailConfigurationPage: React.FC = () => {
   // DELETE /api/Automail/DeleteConfiguration/{id}
   // ============================================================
 
-  const handleDelete = async (id: number, fromEmail: string) => {
-    const result = await Swal.fire({
-      title: 'Are you sure?',
+  // Open the delete confirmation modal
+  const askDelete = (id: number, fromEmail: string) => {
+    setDeleteTarget({ id, fromEmail });
+  };
 
-      html: `
-        You want to delete email configuration for:
-        <strong>${fromEmail}</strong>
-      `,
+  // Close the modal (ignored while the delete request is running)
+  const cancelDelete = () => {
+    if (!deleting) setDeleteTarget(null);
+  };
 
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Yes',
-      cancelButtonText: 'Cancel',
+  // Confirmed: call the delete API
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
 
-      customClass: {
-        confirmButton:
-          'bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded',
-        cancelButton:
-          'ms-2 bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded',
-      },
-    });
-
-    if (!result.isConfirmed) return;
+    const { id } = deleteTarget;
 
     try {
-      setLoading(true);
+      setDeleting(true);
 
       await emailApi.delete(`DeleteConfiguration/${id}`);
 
-      await Swal.fire(
-        'Deleted',
-        'Email configuration has been deleted successfully.',
-        'success'
+      setDeleteTarget(null);
+
+      showToast(
+        'success',
+        'Email configuration has been deleted successfully.'
       );
 
+      // If the deleted configuration was being edited, clear the form
       if (editingId === id) resetForm();
 
       await fetchEmailConfigurations();
     } catch (err: any) {
       console.error('Delete email configuration failed:', err);
 
-      Swal.fire('Error', getBackendMessage(err, 'Delete failed.'), 'error');
+      setDeleteTarget(null);
+
+      showToast('error', getBackendMessage(err, 'Delete failed.'));
     } finally {
-      setLoading(false);
+      setDeleting(false);
     }
   };
 
@@ -1311,10 +1293,15 @@ const EmailConfigurationPage: React.FC = () => {
   }, [rows, search]);
 
   // ============================================================
-  // SORT
+  // SORT (only when the user clicks a column header)
   // ============================================================
 
   const sortedConfigurations = useMemo(() => {
+    // No column selected: keep the same order as the API response
+    if (!sortKey) {
+      return filteredConfigurations;
+    }
+
     const result = [...filteredConfigurations];
 
     result.sort((a, b) => {
@@ -1351,11 +1338,13 @@ const EmailConfigurationPage: React.FC = () => {
     return sortedConfigurations.slice(startIndex, startIndex + PAGE_SIZE);
   }, [sortedConfigurations, page]);
 
+  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
 
-  // Edit time e API collectorId 0 / wrong aape to groups mathi sacho collectorId shodhi ne fix kare
+  // In edit mode the API may return a collectorId of 0 or a wrong one.
+  // Find the correct collectorId from the report groups and fix it.
   useEffect(() => {
     if (!allReportOptions.length || !formData.reports.length) return;
 
@@ -1382,7 +1371,7 @@ const EmailConfigurationPage: React.FC = () => {
 
       const key = reportKey(fixed.collectorId, fixed.reportId);
 
-      if (seen.has(key)) return; // duplicate remove
+      if (seen.has(key)) return; // remove duplicates
 
       seen.add(key);
       normalized.push(fixed);
@@ -1416,11 +1405,15 @@ const EmailConfigurationPage: React.FC = () => {
     setPage(1);
   };
 
+  // SORT HANDLER (asc -> desc -> original API order)
   const handleSort = (key: keyof EmailConfigurationRow) => {
-    if (sortKey === key) {
-      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
+    if (sortKey !== key) {
       setSortKey(key);
+      setSortOrder('asc');
+    } else if (sortOrder === 'asc') {
+      setSortOrder('desc');
+    } else {
+      setSortKey(undefined);
       setSortOrder('asc');
     }
 
@@ -1784,20 +1777,22 @@ const EmailConfigurationPage: React.FC = () => {
 
                   render: (row: EmailConfigurationRow) => (
                     <div className="flex justify-center gap-1">
+                      {/* Edit fills the form above (no modal needed) */}
                       <button
                         type="button"
                         onClick={() => handleEdit(row.id)}
-                        disabled={loading}
+                        disabled={loading || deleting}
                         className="text-sky-600 hover:text-sky-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Edit email configuration"
                       >
                         <BiEdit className="text-xl me-2" />
                       </button>
 
+                      {/* Delete opens the confirmation modal */}
                       <button
                         type="button"
-                        onClick={() => handleDelete(row.id, row.fromEmail)}
-                        disabled={loading}
+                        onClick={() => askDelete(row.id, row.fromEmail)}
+                        disabled={loading || deleting}
                         className="text-red-500 hover:text-red-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Delete email configuration"
                       >
@@ -1820,6 +1815,27 @@ const EmailConfigurationPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Delete confirmation modal */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete Email Configuration?"
+        message={
+          <>
+            Are you sure you want to delete the email configuration for{' '}
+            <strong className="text-gray-700">{deleteTarget?.fromEmail}</strong>
+            ? This action cannot be undone.
+          </>
+        }
+        confirmText="Delete"
+        cancelText="Cancel"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
+
+      {/* Top-right toast notifications */}
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };
