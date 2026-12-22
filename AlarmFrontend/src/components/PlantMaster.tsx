@@ -1,11 +1,10 @@
-// src/pages/PlantMaster.tsx
+// src/pages/AlarmMaster.tsx
 
 import React, { useEffect, useMemo, useState, type FormEvent } from 'react';
+import Swal from 'sweetalert2';
 import { BiEdit, BiSolidTrash } from 'react-icons/bi';
 import { DataTable } from '../components/DataTable';
 import { createCrudApi } from '../features/lib/createCrudApi';
-import ConfirmDialog from '../features/ui/ConfirmDialog';
-import { ToastContainer, useToast } from '../features/ui/Toast';
 
 type Plant = {
   id: number; // Required by DataTable
@@ -23,11 +22,8 @@ type FieldErrors = Partial<Record<'plantName', string>>;
 
 const PAGE_SIZE = 10;
 
-const PlantMaster: React.FC = () => {
+const AlarmMaster: React.FC = () => {
   const plantApi = useMemo(() => createCrudApi('PlantMaster'), []);
-
-  // Toast notifications (success / error / warning)
-  const { toasts, showToast, removeToast } = useToast();
 
   const [plants, setPlants] = useState<Plant[]>([]);
   const [search, setSearch] = useState('');
@@ -47,15 +43,8 @@ const PlantMaster: React.FC = () => {
   const [editingId, setEditingId] = useState<number | null>(null);
 
   const [page, setPage] = useState(1);
-  const [sortKey, setSortKey] = useState<keyof Plant | undefined>(undefined);
+  const [sortKey, setSortKey] = useState<keyof Plant>('plantName');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
-
-  // Delete confirmation modal state
-  const [deleteTarget, setDeleteTarget] = useState<{
-    plantId: number;
-    plantName: string;
-  } | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   // ------------------------------------------------------------
   // GET BACKEND MESSAGE
@@ -86,7 +75,6 @@ const PlantMaster: React.FC = () => {
           ? responseData
           : [];
 
-      // DataTable needs an "id" field, so map plantId to id
       const plantList: Plant[] = rawPlantList.map((plant: any) => ({
         ...plant,
         id: plant.plantId,
@@ -103,8 +91,7 @@ const PlantMaster: React.FC = () => {
 
       setPlants([]);
 
-      // Warning toast instead of Swal
-      showToast('warning', backendMessage);
+      Swal.fire('Warning', backendMessage, 'warning');
     } finally {
       setListLoading(false);
     }
@@ -161,7 +148,6 @@ const PlantMaster: React.FC = () => {
       [name]: value,
     }));
 
-    // Live validation for the plant name field
     if (name === 'plantName') {
       setErrors((prev) => ({
         ...prev,
@@ -187,7 +173,7 @@ const PlantMaster: React.FC = () => {
   };
 
   // ------------------------------------------------------------
-  // EDIT - GET BY ID (fills the form at the top of the page)
+  // EDIT - GET BY ID
   // ------------------------------------------------------------
   const handleEdit = async (plantId: number) => {
     try {
@@ -200,7 +186,7 @@ const PlantMaster: React.FC = () => {
       const plant: Plant | null = res?.data?.data ?? res?.data ?? null;
 
       if (!plant) {
-        showToast('error', 'Plant details not found.');
+        Swal.fire('Error', 'Plant details not found.', 'error');
         return;
       }
 
@@ -221,7 +207,6 @@ const PlantMaster: React.FC = () => {
       setIsEdit(true);
       setEditingId(actualPlantId);
 
-      // Scroll up so the user can see the edit form
       window.scrollTo({
         top: 0,
         behavior: 'smooth',
@@ -234,7 +219,7 @@ const PlantMaster: React.FC = () => {
         'Failed to load plant details.'
       );
 
-      showToast('error', backendMessage);
+      Swal.fire('Error', backendMessage, 'error');
     } finally {
       setLoading(false);
     }
@@ -273,7 +258,11 @@ const PlantMaster: React.FC = () => {
         responseData.message ||
         (isEdit ? 'Plant updated successfully.' : 'Plant added successfully.');
 
-      showToast('success', successMessage);
+      await Swal.fire(
+        isEdit ? 'Plant Updated!' : 'Plant Created!',
+        successMessage,
+        'success'
+      );
 
       resetForm();
       await fetchPlants();
@@ -286,7 +275,7 @@ const PlantMaster: React.FC = () => {
         err?.message ||
         'Failed to save plant.';
 
-      showToast('error', backendMessage);
+      Swal.fire('Error', backendMessage, 'error');
     } finally {
       setLoading(false);
     }
@@ -295,35 +284,39 @@ const PlantMaster: React.FC = () => {
   // ------------------------------------------------------------
   // DELETE
   // ------------------------------------------------------------
-  // Open the delete confirmation modal
-  const askDelete = (plantId: number, plantName: string) => {
-    setDeleteTarget({ plantId, plantName });
-  };
+  const handleDelete = async (plantId: number, plantName: string) => {
+    const result = await Swal.fire({
+      title: 'Are you sure?',
+      html: `You want to delete plant: <strong>${plantName}</strong>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes',
+      cancelButtonText: 'Cancel',
+      customClass: {
+        confirmButton:
+          'bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded',
+        cancelButton:
+          'ms-2 bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded',
+      },
+    });
 
-  // Close the modal (ignored while the delete request is running)
-  const cancelDelete = () => {
-    if (!deleting) setDeleteTarget(null);
-  };
-
-  // Confirmed: call the delete API
-  const confirmDelete = async () => {
-    if (!deleteTarget) {
+    if (!result.isConfirmed) {
       return;
     }
 
-    const { plantId } = deleteTarget;
-
     try {
-      setDeleting(true);
+      setLoading(true);
 
       await plantApi.delete(
         `DeletePlant?plantId=${encodeURIComponent(String(plantId))}`
       );
 
-      setDeleteTarget(null);
-      showToast('success', 'Plant has been deleted successfully.');
+      await Swal.fire(
+        'Deleted',
+        'Plant has been deleted successfully.',
+        'success'
+      );
 
-      // If the deleted plant was being edited, clear the form
       if (editingId === plantId) {
         resetForm();
       }
@@ -334,15 +327,14 @@ const PlantMaster: React.FC = () => {
 
       const backendMessage = getBackendMessage(err, 'Delete failed.');
 
-      setDeleteTarget(null);
-      showToast('error', backendMessage);
+      Swal.fire('Error', backendMessage, 'error');
     } finally {
-      setDeleting(false);
+      setLoading(false);
     }
   };
 
   // ------------------------------------------------------------
-  // SEARCH (client-side filter)
+  // SEARCH
   // ------------------------------------------------------------
   const filteredPlants = useMemo(() => {
     const searchTerm = search.trim().toLowerCase();
@@ -357,14 +349,9 @@ const PlantMaster: React.FC = () => {
   }, [plants, search]);
 
   // ------------------------------------------------------------
-  // SORT (only when the user clicks a column header)
+  // SORT
   // ------------------------------------------------------------
   const sortedPlants = useMemo(() => {
-    // No column selected: keep the same order as the API response
-    if (!sortKey) {
-      return filteredPlants;
-    }
-
     const result = [...filteredPlants];
 
     result.sort((a, b) => {
@@ -397,7 +384,6 @@ const PlantMaster: React.FC = () => {
     return sortedPlants.slice(startIndex, startIndex + PAGE_SIZE);
   }, [sortedPlants, page]);
 
-  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) {
       setPage(totalPages);
@@ -417,16 +403,13 @@ const PlantMaster: React.FC = () => {
   };
 
   // ------------------------------------------------------------
-  // SORT HANDLER (asc -> desc -> original API order)
+  // SORT HANDLER
   // ------------------------------------------------------------
   const handleSort = (key: keyof Plant) => {
-    if (sortKey !== key) {
-      setSortKey(key);
-      setSortOrder('asc');
-    } else if (sortOrder === 'asc') {
-      setSortOrder('desc');
+    if (sortKey === key) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
-      setSortKey(undefined);
+      setSortKey(key);
       setSortOrder('asc');
     }
 
@@ -526,7 +509,7 @@ const PlantMaster: React.FC = () => {
               </div>
             )} */}
 
-            {/* SUBMIT BUTTON */}
+            {/* BUTTON */}
             <div className="flex items-end gap-2">
               <button
                 type="submit"
@@ -611,22 +594,20 @@ const PlantMaster: React.FC = () => {
                   accessor: 'actions',
                   render: (row: Plant) => (
                     <div className="flex justify-center gap-1">
-                      {/* Edit fills the form above (no modal needed) */}
                       <button
                         type="button"
                         onClick={() => handleEdit(row.plantId)}
-                        disabled={loading || deleting}
+                        disabled={loading}
                         className="text-sky-600 hover:text-sky-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Edit plant"
                       >
                         <BiEdit className="text-xl me-2" />
                       </button>
 
-                      {/* Delete opens the confirmation modal */}
                       <button
                         type="button"
-                        onClick={() => askDelete(row.plantId, row.plantName)}
-                        disabled={loading || deleting}
+                        onClick={() => handleDelete(row.plantId, row.plantName)}
+                        disabled={loading}
                         className="text-red-500 hover:text-red-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Delete plant"
                       >
@@ -649,29 +630,8 @@ const PlantMaster: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Delete confirmation modal */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete Plant?"
-        message={
-          <>
-            Are you sure you want to delete{' '}
-            <strong className="text-gray-700">{deleteTarget?.plantName}</strong>
-            ? This action cannot be undone.
-          </>
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={cancelDelete}
-      />
-
-      {/* Top-right toast notifications */}
-      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };
 
-export default PlantMaster;
+export default AlarmMaster;

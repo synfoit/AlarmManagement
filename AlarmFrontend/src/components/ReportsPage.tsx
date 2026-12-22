@@ -47,7 +47,6 @@ import type {
   PeriodType,
   PlantAreaConsole,
   ReportType,
-  ShiftWiseReportData,
   StandingAlarmItem,
   Top10BadActorItem,
 } from '../features/lib/reportConfigs';
@@ -599,176 +598,47 @@ function getAxisMax(values: number[]): number {
 /* 3. REPORT BODIES — one component per report type */
 /* ================================================================== */
 
-/**
- * PARETO CHART (Frequency Analysis)
- * - Bars  : alarm count per tag, sorted high -> low (left axis)
- * - Line  : cumulative % (right axis, 0-100%)
- * - Dashed vertical line : the bar where cumulative % first reaches 80%
- *   (the "vital few" cut-off)
- * Cumulative % is calculated against the total of the tags shown here
- * (the Top 10), so the line always ends at exactly 100%.
- */
-function ParetoBlock({ data }: { data: Top10BadActorItem[] }) {
-  const pareto = useMemo(() => {
-    const sorted = [...data].sort((a, b) => b.count - a.count);
-    const total = sorted.reduce((sum, d) => sum + d.count, 0);
-
-    let running = 0;
-    const cumulative = sorted.map((d) => {
-      running += d.count;
-
-      return total ? Number(((running / total) * 100).toFixed(1)) : 0;
-    });
-
-    const cutIndex = cumulative.findIndex((v) => v >= 80);
-
-    return {
-      categories: sorted.map((d) => d.tagName),
-      counts: sorted.map((d) => d.count),
-      cumulative,
-      total,
-      cutCategory: cutIndex >= 0 ? sorted[cutIndex].tagName : null,
-    };
-  }, [data]);
-
+function Top10BadActorsBody({ data }: { data: Top10BadActorItem[] }) {
   const options: ApexOptions = useMemo(
     () => ({
       chart: {
-        id: 'pareto-chart',
-        type: 'line',
+        id: 'top10-chart',
+        type: 'bar',
         toolbar: { show: false },
         fontFamily: 'inherit',
         animations: { enabled: false },
       },
-      colors: ['#1d78df', '#dc2626'],
-      stroke: { width: [0, 3], curve: 'straight' },
-      markers: { size: [0, 5] },
+      colors: [PRIMARY_COLOR],
       plotOptions: {
         bar: {
-          columnWidth: '85%',
-          borderRadius: 0,
+          horizontal: true,
+          barHeight: '60%',
+          borderRadius: 2,
           dataLabels: { position: 'top' },
         },
       },
       dataLabels: {
         enabled: true,
-        enabledOnSeries: [0, 1],
-        // raised so the bar count sits clearly ABOVE the bar (same idea as
-        // the Chattering chart); line % labels move up by the same amount
-        offsetY: -10,
-        formatter: (val: number, opts?: { seriesIndex?: number }) =>
-          opts?.seriesIndex === 1 ? `${Number(val).toFixed(1)}%` : String(val),
-        // same data-label style as the other charts in this page
-        style: {
-          colors: ['#334155', '#334155'],
-          fontSize: '10px',
-          fontWeight: 600,
-        },
-        background: { enabled: false },
+        textAnchor: 'start',
+        offsetX: 6,
+        style: { colors: ['#1E293B'], fontSize: '12px', fontWeight: 600 },
       },
-      grid: { ...GRID_STYLE, padding: { top: 36 } }, // room for raised labels
+      grid: GRID_STYLE,
       xaxis: {
-        categories: pareto.categories,
-        title: {
-          text: 'Tags',
-          style: {
-            color: AXIS_LABEL_STYLE.colors,
-            fontSize: AXIS_LABEL_STYLE.fontSize,
-          },
-        },
-        labels: {
-          style: AXIS_LABEL_STYLE,
-          rotate: -45,
-          rotateAlways: true,
-          trim: false,
-          maxHeight: 140,
-        },
+        min: 0,
+        max: getAxisMax(data.map((d) => d.count)),
+        categories: data.map((d) => d.tagName),
+        labels: { style: { ...AXIS_LABEL_STYLE, fontSize: '11px' } },
       },
-      yaxis: [
-        {
-          seriesName: 'Alarm Count',
-          min: 0,
-          max: pareto.total || 1,
-          tickAmount: 5,
-          title: {
-            text: 'Alarm Count',
-            style: {
-              color: AXIS_LABEL_STYLE.colors,
-              fontSize: AXIS_LABEL_STYLE.fontSize,
-            },
-          },
-          labels: {
-            style: { colors: '#94A3B8', fontSize: '11px' },
-            formatter: (v: number) => String(Math.round(v)),
-          },
-        },
-        {
-          seriesName: 'Cumulative %',
-          opposite: true,
-          min: 0,
-          max: 100,
-          tickAmount: 5,
-          title: {
-            text: 'Cumulative %',
-            style: {
-              color: AXIS_LABEL_STYLE.colors,
-              fontSize: AXIS_LABEL_STYLE.fontSize,
-            },
-          },
-          labels: {
-            style: { colors: '#94A3B8', fontSize: '11px' },
-            formatter: (v: number) => `${Math.round(v)}%`,
-          },
-        },
-      ],
-      annotations: pareto.cutCategory
-        ? {
-            xaxis: [
-              {
-                x: pareto.cutCategory,
-                borderColor: '#111827',
-                borderWidth: 2,
-                strokeDashArray: 6,
-              },
-            ],
-          }
-        : {},
-      legend: { show: true, position: 'bottom', fontSize: '11px' },
+      yaxis: { labels: { style: { colors: '#475569', fontSize: '12px' } } },
       tooltip: {
         theme: 'light',
-        shared: true,
-        intersect: false,
-        y: [
-          { formatter: (v: number) => `${v} alarms` },
-          { formatter: (v: number) => `${Number(v).toFixed(1)}%` },
-        ],
+        y: { formatter: (v: number) => `${v} alarms` },
       },
     }),
-    [pareto]
+    [data]
   );
 
-  return (
-    <ChartBlock chartId="pareto-chart">
-      <Chart
-        options={options}
-        series={[
-          { name: 'Alarm Count', type: 'column', data: pareto.counts },
-          { name: 'Cumulative %', type: 'line', data: pareto.cumulative },
-        ]}
-        type="line"
-        height={460}
-      />
-    </ChartBlock>
-  );
-}
-
-/**
- * FREQUENCY ANALYSIS
- * ONE chart only: the Pareto chart (bars + cumulative % line + 80% cut-off).
- * It already shows the Top-N alarm counts, so the old horizontal bar chart
- * was removed (it showed exactly the same data).
- */
-function Top10BadActorsBody({ data }: { data: Top10BadActorItem[] }) {
   const columns: Column<Top10BadActorItem>[] = [
     { key: 'rankNo', label: 'Rank' },
     { key: 'tagName', label: 'Tag Name' },
@@ -780,7 +650,14 @@ function Top10BadActorsBody({ data }: { data: Top10BadActorItem[] }) {
   return (
     <div className="space-y-4">
       {data.length > 0 ? (
-        <ParetoBlock data={data} />
+        <ChartBlock chartId="top10-chart">
+          <Chart
+            options={options}
+            series={[{ name: 'Alarm Count', data: data.map((d) => d.count) }]}
+            type="bar"
+            height={Math.max(440, data.length * 40)}
+          />
+        </ChartBlock>
       ) : (
         <EmptyState message="No bad actors for this period" height={200} />
       )}
@@ -1024,15 +901,6 @@ function AlarmRateBody({ data }: { data: AlarmRateItem[] }) {
   );
 }
 
-/**
- * Target share of alarms per priority (ISA 18.2 style), used by the
- * "Distribution By Priority" Actual-vs-Target chart.
- * Critical < 1%, High < 5%, Medium < 15%, Low < 80%
- * (same targets as the KPI Summary report).
- */
-const PRIORITY_LABELS = ['Critical', 'High', 'Medium', 'Low'];
-const PRIORITY_TARGET_PCT = [1, 5, 15, 80];
-
 function AlarmPriorityDistributionBody({
   data,
 }: {
@@ -1070,92 +938,6 @@ function AlarmPriorityDistributionBody({
     [data]
   );
 
-  // Overall actual % per priority for the whole selected period
-  const actualPct = useMemo(() => {
-    const sums = data.reduce(
-      (acc, d) => ({
-        critical: acc.critical + d.critical,
-        high: acc.high + d.high,
-        medium: acc.medium + d.medium,
-        low: acc.low + d.low,
-      }),
-      { critical: 0, high: 0, medium: 0, low: 0 }
-    );
-    const grand = sums.critical + sums.high + sums.medium + sums.low;
-    const pct = (n: number) =>
-      grand ? Number(((n / grand) * 100).toFixed(2)) : 0;
-
-    return [
-      pct(sums.critical),
-      pct(sums.high),
-      pct(sums.medium),
-      pct(sums.low),
-    ];
-  }, [data]);
-
-  const targetOptions: ApexOptions = useMemo(
-    () => ({
-      chart: {
-        id: 'priority-target-chart',
-        type: 'bar',
-        toolbar: { show: false },
-        fontFamily: 'inherit',
-        animations: { enabled: false },
-      },
-      colors: ['#16A34A', '#2563EB'],
-      plotOptions: {
-        bar: {
-          columnWidth: '55%',
-          borderRadius: 2,
-          dataLabels: { position: 'top' },
-        },
-      },
-      dataLabels: {
-        enabled: true,
-        offsetY: -22,
-        formatter: (val: number) => `${val}%`,
-        style: { colors: ['#334155'], fontSize: '10px', fontWeight: 600 },
-      },
-      stroke: { show: true, width: 2, colors: ['transparent'] },
-      grid: { ...GRID_STYLE, padding: { top: 28 } },
-      xaxis: {
-        categories: PRIORITY_LABELS,
-        title: {
-          text: 'Priority',
-          style: {
-            color: AXIS_LABEL_STYLE.colors,
-            fontSize: AXIS_LABEL_STYLE.fontSize,
-          },
-        },
-        labels: { style: AXIS_LABEL_STYLE },
-      },
-      yaxis: {
-        min: 0,
-        max: 100,
-        tickAmount: 10,
-        title: {
-          text: 'Percentage of Alarms',
-          style: {
-            color: AXIS_LABEL_STYLE.colors,
-            fontSize: AXIS_LABEL_STYLE.fontSize,
-          },
-        },
-        labels: {
-          style: { colors: '#94A3B8', fontSize: '11px' },
-          formatter: (v: number) => `${Math.round(v)}%`,
-        },
-      },
-      legend: { show: true, position: 'bottom', fontSize: '11px' },
-      tooltip: {
-        theme: 'light',
-        shared: true,
-        intersect: false,
-        y: { formatter: (v: number) => `${v}%` },
-      },
-    }),
-    []
-  );
-
   const columns: Column<AlarmPriorityItem>[] = [
     { key: 'slot', label: 'Date/Hour' },
     { key: 'critical', label: 'Critical', align: 'right' },
@@ -1187,27 +969,6 @@ function AlarmPriorityDistributionBody({
         </ChartBlock>
       ) : (
         <EmptyState message="No priority data for this period" height={200} />
-      )}
-
-      {/* Distribution By Priority — Actual vs Target (ISA) */}
-      {hasAlarms && (
-        <div className="space-y-2">
-          <SectionTitle>
-            Distribution By Priority (Actual vs Target)
-          </SectionTitle>
-
-          <ChartBlock chartId="priority-target-chart">
-            <Chart
-              options={targetOptions}
-              series={[
-                { name: 'Target (ISA)', data: PRIORITY_TARGET_PCT },
-                { name: 'Actual', data: actualPct },
-              ]}
-              type="bar"
-              height={360}
-            />
-          </ChartBlock>
-        </div>
       )}
 
       <DataTable columns={columns} rows={data} />
@@ -1524,423 +1285,6 @@ function AllTagReportBody({ data }: { data: AllTagItem[] }) {
 }
 
 /* ================================================================== */
-/* SHIFT-WISE ALARM SUMMARY                                           */
-/* Stats -> 1 chart (priority split) -> 4 tables. Each number appears  */
-/* only once: priority split lives in the chart, everything else in    */
-/* the tables.                                                         */
-/* ================================================================== */
-
-const SHIFT_PRIORITY_COLORS = ['#B91C1C', '#F97316', '#F59E0B', '#10B981'];
-
-function formatShiftMinutes(minutes: number): string {
-  const total = Math.round(minutes);
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-
-  return h === 0 ? `${m}m` : `${h}h ${String(m).padStart(2, '0')}m`;
-}
-
-function formatShiftDateTime(value: string): string {
-  const d = new Date(value);
-
-  if (Number.isNaN(d.getTime())) {
-    return '-';
-  }
-
-  return d.toLocaleString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
-interface ShiftSummaryRow {
-  shift: string;
-  alarms: string;
-  floodEvents: string;
-  floodTime: string;
-  floodPct: string;
-  standing: string;
-  chattering: string;
-}
-
-interface ShiftChatterRow {
-  shift: string;
-  tagName: string;
-  cycles: string;
-}
-
-interface ShiftFloodRow {
-  shift: string;
-  event: string;
-  start: string;
-  end: string;
-  duration: string;
-  buckets: string;
-  peak: string;
-}
-
-/** Dynamic columns (one per shift), so keys are plain strings */
-type ShiftBadActorRow = Record<string, string>;
-
-function ShiftWiseBody({ data }: { data: ShiftWiseReportData }) {
-  const { shifts, badActors, floodEvents, chattering } = data;
-
-  /* ---------- day totals ---------- */
-  const totals = useMemo(() => {
-    const sum = (pick: (s: (typeof shifts)[number]) => number) =>
-      shifts.reduce((acc, s) => acc + pick(s), 0);
-
-    const busiest = shifts.reduce<(typeof shifts)[number] | null>(
-      (max, s) => (!max || s.alarmCount > max.alarmCount ? s : max),
-      null
-    );
-
-    return {
-      alarms: sum((s) => s.alarmCount),
-      floodEvents: sum((s) => s.floodEvents),
-      floodMinutes: sum((s) => s.floodMinutes),
-      standing: sum((s) => s.standingAlarms),
-      chatteringSources: sum((s) => s.chatteringSources),
-      avgFloodPct: shifts.length
-        ? sum((s) => s.floodPercent) / shifts.length
-        : 0,
-      busiestShift: busiest && busiest.alarmCount > 0 ? busiest.shiftNo : null,
-    };
-  }, [shifts]);
-
-  /* ---------- the one chart: priority split per shift (GROUPED) ---------- */
-  const chartMax = useMemo(() => {
-    const all = shifts.flatMap((s: any) => [
-      s.critical,
-      s.high,
-      s.medium,
-      s.low,
-    ]);
-    const raw = Math.max(...all, 1) * 1.15; // room for the labels above bars
-    const step = Math.pow(10, Math.floor(Math.log10(raw))) / 2;
-
-    return Math.ceil(raw / step) * step;
-  }, [shifts]);
-
-  const chartOptions: ApexOptions = useMemo(
-    () => ({
-      chart: {
-        id: 'shiftwise-priority-chart',
-        type: 'bar',
-        stacked: false,
-        toolbar: { show: false },
-        fontFamily: 'Helvetica, Arial, sans-serif',
-        animations: { enabled: false },
-      },
-      colors: SHIFT_PRIORITY_COLORS,
-      plotOptions: {
-        bar: {
-          columnWidth: '70%',
-          borderRadius: 2,
-          borderRadiusApplication: 'end',
-          dataLabels: { position: 'top' },
-        },
-      },
-      stroke: { show: true, width: 2, colors: ['transparent'] },
-      dataLabels: {
-        enabled: true,
-        offsetY: -18, // label sits clearly above the bar
-        formatter: (v: number) => Number(v).toLocaleString(),
-        style: {
-          colors: ['#334155'],
-          fontSize: '11px',
-          fontWeight: 600,
-          fontFamily: 'Helvetica, Arial, sans-serif',
-        },
-        background: { enabled: false },
-      },
-      grid: { ...GRID_STYLE, padding: { top: 32 } },
-      xaxis: {
-        categories: shifts.map((s: { shiftNo: any }) => `Shift ${s.shiftNo}`),
-        labels: { style: { ...AXIS_LABEL_STYLE, fontSize: '12px' } },
-        axisBorder: { show: false },
-        axisTicks: { show: false },
-      },
-      yaxis: {
-        min: 0,
-        max: chartMax,
-        title: {
-          text: 'Alarm Count',
-          style: {
-            color: AXIS_LABEL_STYLE.colors,
-            fontSize: AXIS_LABEL_STYLE.fontSize,
-          },
-        },
-        labels: {
-          style: { colors: '#94A3B8', fontSize: '11px' },
-          formatter: (v: number) => String(Math.round(v)),
-        },
-      },
-      legend: { show: true, position: 'bottom', fontSize: '11px' },
-      tooltip: {
-        theme: 'light',
-        shared: true,
-        intersect: false,
-        y: { formatter: (v: number) => `${v} alarms` },
-      },
-    }),
-    [shifts, chartMax]
-  );
-
-  const chartSeries = useMemo(
-    () => [
-      { name: 'Critical', data: shifts.map((s: any) => s.critical) },
-      { name: 'High', data: shifts.map((s: any) => s.high) },
-      { name: 'Medium', data: shifts.map((s: any) => s.medium) },
-      { name: 'Low', data: shifts.map((s: any) => s.low) },
-    ],
-    [shifts]
-  );
-
-  /* ---------- table rows ---------- */
-  const summaryRows: ShiftSummaryRow[] = useMemo(
-    () =>
-      shifts.map((s: any) => ({
-        shift: `Shift ${s.shiftNo}`,
-        alarms: s.alarmCount.toLocaleString(),
-        floodEvents: String(s.floodEvents),
-        floodTime: formatShiftMinutes(s.floodMinutes),
-        floodPct: `${s.floodPercent.toFixed(1)}%`,
-        standing: String(s.standingAlarms),
-        chattering: String(s.chatteringSources),
-      })),
-    [shifts]
-  );
-
-  const badActorColumns: Column<ShiftBadActorRow>[] = useMemo(
-    () => [
-      { key: 'rank', label: 'Rank' },
-      ...shifts.map((s: { shiftNo: any }) => ({
-        key: `s${s.shiftNo}`,
-        label: `Shift ${s.shiftNo}`,
-      })),
-    ],
-    [shifts]
-  );
-
-  const badActorRows: ShiftBadActorRow[] = useMemo(() => {
-    const maxRank = Math.max(
-      0,
-      ...badActors.map((b: { rank: number }) => b.rank)
-    );
-
-    return Array.from({ length: maxRank }, (_, i) => {
-      const rank = i + 1;
-      const row: ShiftBadActorRow = { rank: `#${rank}` };
-
-      shifts.forEach((s: { shiftNo: any }) => {
-        row[`s${s.shiftNo}`] =
-          badActors.find(
-            (b: { shiftNo: any; rank: number }) =>
-              b.shiftNo === s.shiftNo && b.rank === rank
-          )?.sourceName ?? '-';
-      });
-
-      return row;
-    });
-  }, [badActors, shifts]);
-
-  const chatterRows: ShiftChatterRow[] = useMemo(
-    () =>
-      [...chattering]
-        .sort(
-          (
-            a: { shiftNo: any; chatteringCount: number },
-            b: { shiftNo: any; chatteringCount: number }
-          ) => a.shiftNo - b.shiftNo || b.chatteringCount - a.chatteringCount
-        )
-        .map((c) => ({
-          shift: `Shift ${c.shiftNo}`,
-          tagName: c.sourceName,
-          cycles: String(c.chatteringCount),
-        })),
-    [chattering]
-  );
-
-  const floodRows: ShiftFloodRow[] = useMemo(
-    () =>
-      [...floodEvents]
-        .sort(
-          (
-            a: { shiftNo: any; start: string },
-            b: { shiftNo: any; start: string }
-          ) =>
-            a.shiftNo - b.shiftNo ||
-            new Date(a.start).getTime() - new Date(b.start).getTime()
-        )
-        .map((f) => ({
-          shift: `Shift ${f.shiftNo}`,
-          event: `#${f.eventId}`,
-          start: formatShiftDateTime(f.start),
-          end: formatShiftDateTime(f.end),
-          duration: formatShiftMinutes(f.durationMinutes),
-          buckets: String(f.floodedBuckets),
-          peak: String(f.peakAlarmCount),
-        })),
-    [floodEvents]
-  );
-
-  /* ---------- columns ---------- */
-  const summaryColumns: Column<ShiftSummaryRow>[] = [
-    { key: 'shift', label: 'Shift' },
-    { key: 'alarms', label: 'Alarms' },
-    { key: 'floodEvents', label: 'Flood Events' },
-    { key: 'floodTime', label: 'Time in Flood' },
-    { key: 'floodPct', label: 'Flood %' },
-    { key: 'standing', label: 'Standing Alarms' },
-    { key: 'chattering', label: 'Chattering Sources' },
-  ];
-
-  const chatterColumns: Column<ShiftChatterRow>[] = [
-    { key: 'shift', label: 'Shift' },
-    { key: 'tagName', label: 'Tag Name' },
-    { key: 'cycles', label: 'Chatter Cycles' },
-  ];
-
-  const floodColumns: Column<ShiftFloodRow>[] = [
-    { key: 'shift', label: 'Shift' },
-    { key: 'event', label: 'Event' },
-    { key: 'start', label: 'Flood Start' },
-    { key: 'end', label: 'Flood End' },
-    { key: 'duration', label: 'Duration' },
-    { key: 'buckets', label: 'Flooded Buckets' },
-    { key: 'peak', label: 'Peak Alarms' },
-  ];
-
-  /* ---------- nothing came back for this date ---------- */
-  if (shifts.length === 0) {
-    return (
-      <EmptyState
-        message="No shift data available for this date"
-        height={200}
-      />
-    );
-  }
-
-  const cards = [
-    {
-      label: 'Total Alarm Count',
-      value: totals.alarms.toLocaleString(),
-      hint:
-        totals.busiestShift !== null
-          ? `Peak: Shift ${totals.busiestShift}`
-          : 'All shifts',
-    },
-    {
-      label: 'Alarm Floods',
-      value: totals.floodEvents.toLocaleString(),
-      hint: 'Flood events',
-    },
-    {
-      label: 'Time in Flood',
-      value: formatShiftMinutes(totals.floodMinutes),
-      hint: `Avg ${totals.avgFloodPct.toFixed(1)}% per shift`,
-    },
-    {
-      label: 'Standing Alarms',
-      value: totals.standing.toLocaleString(),
-      hint: 'Unresolved',
-    },
-    {
-      label: 'Chattering Sources',
-      value: totals.chatteringSources.toLocaleString(),
-      hint: 'Repeating tags',
-    },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div
-        data-pdf="stats"
-        className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
-      >
-        {cards.map((card) => (
-          <div
-            key={card.label}
-            className="rounded-md border border-slate-200 bg-white p-3 text-center"
-          >
-            <div className="text-[11px] text-slate-500">{card.label}</div>
-            <div className="mt-1 text-xl font-bold text-slate-800">
-              {card.value}
-            </div>
-            <div className="text-[9px] text-slate-400">{card.hint}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* ---------------- Alarm load by priority ---------------- */}
-      <div className="space-y-2">
-        <SectionTitle>Alarm Load by Priority</SectionTitle>
-
-        {totals.alarms > 0 ? (
-          <ChartBlock chartId="shiftwise-priority-chart">
-            <Chart
-              options={chartOptions}
-              series={chartSeries}
-              type="bar"
-              height={360}
-            />
-          </ChartBlock>
-        ) : (
-          <EmptyState message="No alarms in any shift" height={140} />
-        )}
-      </div>
-
-      {/* ---------------- Shift summary ---------------- */}
-      <div className="space-y-2">
-        <SectionTitle>Shift Summary</SectionTitle>
-
-        <DataTable columns={summaryColumns} rows={summaryRows} />
-      </div>
-
-      {/* ---------------- Top bad actors ---------------- */}
-      <div className="space-y-2">
-        <SectionTitle>Top Bad Actors by Shift</SectionTitle>
-
-        {badActorRows.length > 0 ? (
-          <DataTable columns={badActorColumns} rows={badActorRows} />
-        ) : (
-          <EmptyState message="No bad actors for this date" height={120} />
-        )}
-      </div>
-
-      {/* ---------------- Chattering ---------------- */}
-      <div className="space-y-2">
-        <SectionTitle>Chattering Sources</SectionTitle>
-
-        {chatterRows.length > 0 ? (
-          <DataTable columns={chatterColumns} rows={chatterRows} />
-        ) : (
-          <EmptyState
-            message="No chattering sources for this date"
-            height={120}
-          />
-        )}
-      </div>
-
-      {/* ---------------- Flood events ---------------- */}
-      <div className="space-y-2">
-        <SectionTitle>Alarm Flood Events</SectionTitle>
-
-        {floodRows.length > 0 ? (
-          <DataTable columns={floodColumns} rows={floodRows} />
-        ) : (
-          <EmptyState message="No flood events for this date" height={120} />
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ================================================================== */
 /* 4. REPORT BODY RESOLVER — add a new report type by adding ONE case */
 /* here (plus its registry entry + fetch branch in reportConfigs.ts) */
 /* ================================================================== */
@@ -1981,9 +1325,6 @@ function renderReportBody(
 
     case 'allTagReport':
       return <AllTagReportBody data={reportData as AllTagItem[]} />;
-
-    case 'shiftWiseAlarmSummary':
-      return <ShiftWiseBody data={reportData as ShiftWiseReportData} />;
 
     default:
       return null;
@@ -2385,7 +1726,7 @@ export default function ReportsPage(): JSX.Element {
 
           <div className="w-full sm:w-60">
             <label className="mb-1 block text-xs font-medium text-gray-500">
-              Report Name
+              Report Type
             </label>
             <SelectDropdown
               label=""

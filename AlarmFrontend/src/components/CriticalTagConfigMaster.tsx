@@ -9,6 +9,7 @@ import React, {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
+import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
 import {
   BiCheck,
@@ -20,8 +21,6 @@ import {
 } from 'react-icons/bi';
 import { createCrudApi } from '../features/lib/createCrudApi';
 import SelectDropdown from '../features/ui/SelectDropdown';
-import ConfirmDialog from '../features/ui/ConfirmDialog';
-import { ToastContainer, useToast } from '../features/ui/Toast';
 
 type TagItem = {
   tagId: number;
@@ -462,9 +461,6 @@ const CriticalTagConfigMaster: React.FC = () => {
 
   const collectorApi = useMemo(() => createCrudApi('collector-configs'), []);
 
-  // Toast notifications (success / error / warning)
-  const { toasts, showToast, removeToast } = useToast();
-
   // ------------------------------------------------------------
   // DATA
   // ------------------------------------------------------------
@@ -505,17 +501,6 @@ const CriticalTagConfigMaster: React.FC = () => {
   const [excelLoading, setExcelLoading] = useState(false);
 
   // ------------------------------------------------------------
-  // DELETE CONFIRMATION MODAL STATE
-  // ------------------------------------------------------------
-  const [deleteTarget, setDeleteTarget] = useState<{
-    collectorId: number;
-    collectorName: string;
-    count: number;
-  } | null>(null);
-
-  const [deleting, setDeleting] = useState(false);
-
-  // ------------------------------------------------------------
   // EDIT STATE
   // ------------------------------------------------------------
   const [isEdit, setIsEdit] = useState(false);
@@ -533,7 +518,7 @@ const CriticalTagConfigMaster: React.FC = () => {
 
   const [page, setPage] = useState(1);
 
-  const [sortKey, setSortKey] = useState<SortKey | undefined>(undefined);
+  const [sortKey, setSortKey] = useState<SortKey>('collector');
 
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
@@ -705,10 +690,10 @@ const CriticalTagConfigMaster: React.FC = () => {
 
       setCriticalTags([]);
 
-      // Warning toast instead of Swal
-      showToast(
-        'warning',
-        getBackendMessage(err, 'Something went wrong while fetching tags.')
+      Swal.fire(
+        'Warning',
+        getBackendMessage(err, 'Something went wrong while fetching tags.'),
+        'warning'
       );
     } finally {
       setListLoading(false);
@@ -838,21 +823,26 @@ const CriticalTagConfigMaster: React.FC = () => {
       });
 
       if (unique.size === 0) {
-        showToast('warning', 'No tag names found in the Excel file.');
+        Swal.fire(
+          'Warning',
+          'No tag names found in the Excel file.',
+          'warning'
+        );
 
         return;
       }
 
       setUploadedTags(Array.from(unique));
 
-      showToast(
-        'success',
-        `${unique.size.toLocaleString()} tag(s) loaded from Excel. Now select them from the dropdown.`
+      Swal.fire(
+        'Uploaded',
+        `${unique.size.toLocaleString()} tag(s) loaded from Excel. Now select them from the dropdown.`,
+        'success'
       );
     } catch (err: any) {
       console.error('Excel upload failed:', err);
 
-      showToast('error', 'Invalid or unreadable Excel file.');
+      Swal.fire('Error', 'Invalid or unreadable Excel file.', 'error');
     } finally {
       setExcelLoading(false);
 
@@ -970,7 +960,7 @@ const CriticalTagConfigMaster: React.FC = () => {
     const group = criticalTags.find((item) => item.collectorId === collectorId);
 
     if (!group) {
-      showToast('error', 'Critical tag details not found.');
+      Swal.fire('Error', 'Critical tag details not found.', 'error');
 
       return;
     }
@@ -1017,8 +1007,7 @@ const CriticalTagConfigMaster: React.FC = () => {
   // DELETE (all critical tags of a collector)
   // API: DELETE CriticalTag/{collectorId}
   // ------------------------------------------------------------
-  // Open the delete confirmation modal
-  const askDelete = (collectorId: number) => {
+  const handleDelete = async (collectorId: number) => {
     const collectorName =
       collectorNameMap.get(collectorId) || `#${collectorId}`;
 
@@ -1026,26 +1015,21 @@ const CriticalTagConfigMaster: React.FC = () => {
 
     const count = group?.tagNameList.length ?? 0;
 
-    setDeleteTarget({ collectorId, collectorName, count });
-  };
+    const confirm = await Swal.fire({
+      title: 'Delete critical tags?',
+      text: `All ${count.toLocaleString()} tag(s) of "${collectorName}" will be removed.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      confirmButtonText: 'Yes, delete',
+    });
 
-  // Close the modal (ignored while the delete request is running)
-  const cancelDelete = () => {
-    if (!deleting) {
-      setDeleteTarget(null);
-    }
-  };
-
-  // Confirmed: call the delete API
-  const confirmDelete = async () => {
-    if (!deleteTarget) {
+    if (!confirm.isConfirmed) {
       return;
     }
 
-    const { collectorId } = deleteTarget;
-
     try {
-      setDeleting(true);
+      setLoading(true);
 
       const res = await tagApi.delete<any>(String(collectorId));
 
@@ -1053,14 +1037,12 @@ const CriticalTagConfigMaster: React.FC = () => {
         throw new Error(res.data?.message || 'Failed to delete critical tag.');
       }
 
-      setDeleteTarget(null);
-
-      showToast(
-        'success',
-        res?.data?.message || 'Critical tags deleted successfully.'
+      await Swal.fire(
+        'Deleted!',
+        res?.data?.message || 'Critical tags deleted successfully.',
+        'success'
       );
 
-      // If the deleted collector was being edited, clear the form
       if (isEdit && editingCollectorId === collectorId) {
         resetForm();
       }
@@ -1069,14 +1051,13 @@ const CriticalTagConfigMaster: React.FC = () => {
     } catch (err: any) {
       console.error('Delete critical tag failed:', err);
 
-      setDeleteTarget(null);
-
-      showToast(
-        'error',
-        getBackendMessage(err, 'Failed to delete critical tag.')
+      Swal.fire(
+        'Error',
+        getBackendMessage(err, 'Failed to delete critical tag.'),
+        'error'
       );
     } finally {
-      setDeleting(false);
+      setLoading(false);
     }
   };
 
@@ -1093,8 +1074,6 @@ const CriticalTagConfigMaster: React.FC = () => {
 
     try {
       setLoading(true);
-
-      let successMessage = '';
 
       if (isEdit && editingCollectorId !== null) {
         const editingGroup = criticalTags.find(
@@ -1133,8 +1112,11 @@ const CriticalTagConfigMaster: React.FC = () => {
           );
         }
 
-        successMessage =
-          res.data?.message || 'Critical tag updated successfully.';
+        await Swal.fire(
+          'Updated!',
+          res.data?.message || 'Critical tag updated successfully.',
+          'success'
+        );
       } else {
         const createPayload = {
           tagNameList: selectedTagNames.map((tagName) => ({
@@ -1156,13 +1138,13 @@ const CriticalTagConfigMaster: React.FC = () => {
           );
         }
 
-        successMessage =
+        await Swal.fire(
+          'Created!',
           res.data?.message ||
-          `${selectedTagNames.length.toLocaleString()} tag(s) added successfully.`;
+            `${selectedTagNames.length.toLocaleString()} tag(s) added successfully.`,
+          'success'
+        );
       }
-
-      // Success toast (non-blocking, so the form resets right away)
-      showToast('success', successMessage);
 
       resetForm();
 
@@ -1170,9 +1152,10 @@ const CriticalTagConfigMaster: React.FC = () => {
     } catch (err: any) {
       console.error('Save critical tag failed:', err);
 
-      showToast(
-        'error',
-        getBackendMessage(err, 'Failed to save critical tag.')
+      Swal.fire(
+        'Error',
+        getBackendMessage(err, 'Failed to save critical tag.'),
+        'error'
       );
     } finally {
       setLoading(false);
@@ -1213,13 +1196,7 @@ const CriticalTagConfigMaster: React.FC = () => {
     return result;
   }, [criticalTags, deferredSearch, collectorNameMap]);
 
-  // SORT (only when the user clicks a column header)
   const sortedGroups = useMemo(() => {
-    // No column selected: keep the same order as the API response
-    if (!sortKey) {
-      return filteredGroups;
-    }
-
     const result = [...filteredGroups];
 
     result.sort((a, b) => {
@@ -1254,7 +1231,6 @@ const CriticalTagConfigMaster: React.FC = () => {
     return sortedGroups.slice(start, start + PAGE_SIZE);
   }, [sortedGroups, page]);
 
-  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) {
       setPage(totalPages);
@@ -1274,15 +1250,11 @@ const CriticalTagConfigMaster: React.FC = () => {
     setPage(1);
   };
 
-  // SORT HANDLER (asc -> desc -> original API order)
   const handleSort = (key: SortKey) => {
-    if (sortKey !== key) {
-      setSortKey(key);
-      setSortOrder('asc');
-    } else if (sortOrder === 'asc') {
-      setSortOrder('desc');
+    if (sortKey === key) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
-      setSortKey(undefined);
+      setSortKey(key);
       setSortOrder('asc');
     }
 
@@ -1677,11 +1649,10 @@ const CriticalTagConfigMaster: React.FC = () => {
                             {/* ACTIONS */}
                             <td className="border-l border-gray-200 px-4 py-3">
                               <div className="flex items-center justify-center gap-1">
-                                {/* Edit fills the form above (no modal needed) */}
                                 <button
                                   type="button"
                                   onClick={() => handleEdit(group.collectorId)}
-                                  disabled={loading || deleting}
+                                  disabled={loading}
                                   className={`rounded p-1.5 transition disabled:cursor-not-allowed disabled:text-gray-400 ${
                                     isEditingRow
                                       ? 'bg-sky-100 text-sky-700'
@@ -1692,11 +1663,12 @@ const CriticalTagConfigMaster: React.FC = () => {
                                   <BiEdit className="text-xl" />
                                 </button>
 
-                                {/* Delete opens the confirmation modal */}
                                 <button
                                   type="button"
-                                  onClick={() => askDelete(group.collectorId)}
-                                  disabled={loading || deleting}
+                                  onClick={() =>
+                                    handleDelete(group.collectorId)
+                                  }
+                                  disabled={loading}
                                   className="rounded p-1.5 text-red-500 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:text-gray-400"
                                   title="Delete all tags of this collector"
                                 >
@@ -1745,33 +1717,6 @@ const CriticalTagConfigMaster: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Delete confirmation modal */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete Critical Tags?"
-        message={
-          <>
-            All{' '}
-            <strong className="text-gray-700">
-              {(deleteTarget?.count ?? 0).toLocaleString()}
-            </strong>{' '}
-            tag(s) of{' '}
-            <strong className="text-gray-700">
-              {deleteTarget?.collectorName}
-            </strong>{' '}
-            will be removed. This action cannot be undone.
-          </>
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={cancelDelete}
-      />
-
-      {/* Top-right toast notifications */}
-      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };

@@ -2,7 +2,14 @@
 
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bell, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import {
+  Bell,
+  CircleCheck,
+  CircleX,
+  RefreshCw,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 
 import { alarmSignalRService } from '../features/lib/alarmSignalRService';
 import { useAlarmSignalR } from '../features/lib/useAlarmSignalR';
@@ -103,6 +110,7 @@ function getPriorityClass(priority: string | null): string {
 
 /**
  * Object ma key shodhva mate (case-insensitive).
+ * "isCritical", "IsCritical", "iscritical" - badhu chale.
  */
 function getValueCI(obj: Record<string, unknown>, keys: string[]): unknown {
   const lowerMap = new Map<string, unknown>();
@@ -122,6 +130,26 @@ function getValueCI(obj: Record<string, unknown>, keys: string[]): unknown {
   return undefined;
 }
 
+/**
+ * Row critical tyare j gane jyare isCritical true ya 1 hoy.
+ * Priority upar koi depend nathi.
+ */
+function isCriticalAlarm(alarm: AlarmEvent): boolean {
+  const flag = getValueCI(alarm as Record<string, unknown>, [
+    'isCritical',
+    'critical',
+  ]);
+
+  if (flag === true || flag === 1) return true;
+
+  if (typeof flag === 'string') {
+    const f = flag.trim().toLowerCase();
+    return f === 'true' || f === '1';
+  }
+
+  return false;
+}
+
 function getMessage(alarm: AlarmEvent): string {
   return getStringValue(alarm as Record<string, unknown>, [
     'Message',
@@ -138,45 +166,6 @@ function getActive(alarm: AlarmEvent): boolean | null {
 
 function getAcked(alarm: AlarmEvent): boolean | null {
   return getBooleanValue(alarm as Record<string, unknown>, ['Acked', 'acked']);
-}
-
-/* ------------------------------------------------------------------ */
-/* Current Status (Active + Acked => single text) */
-/* ------------------------------------------------------------------ */
-
-/**
- * Active Acked  Current Status
- *   1      0     Active, Unacknowledged   (Red row)
- *   1      1     Active, Acknowledged
- *   0      0     Cleared, Unacknowledged  (Green row)
- *   0      1     Cleared, Acknowledged
- */
-function getCurrentStatus(
-  active: boolean | null,
-  acked: boolean | null
-): string {
-  if (active === null || acked === null) return '-';
-
-  const activePart = active ? 'Active' : 'Cleared';
-  const ackPart = acked ? 'Acknowledged' : 'Unacknowledged';
-
-  return `${activePart}, ${ackPart}`;
-}
-
-/* ------------------------------------------------------------------ */
-/* Row state (Active / Acked => RTN / ALM) */
-/* ------------------------------------------------------------------ */
-
-type AlarmRowState = 'ALM' | 'RTN' | null;
-
-function getRowState(
-  active: boolean | null,
-  acked: boolean | null
-): AlarmRowState {
-  if (active === true && acked === false) return 'ALM';
-  if (active === false && acked === false) return 'RTN';
-
-  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -245,6 +234,32 @@ function getConnectionMeta(state: string) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Boolean Badge */
+/* ------------------------------------------------------------------ */
+
+function BooleanBadge({ value }: { value: boolean | null }) {
+  if (value === true) {
+    return (
+      <span className="inline-flex h-6 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-700">
+        <CircleCheck size={13} />
+        Yes
+      </span>
+    );
+  }
+
+  if (value === false) {
+    return (
+      <span className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-600">
+        <CircleX size={13} />
+        No
+      </span>
+    );
+  }
+
+  return <span className="text-[12px] text-slate-400">-</span>;
+}
+
+/* ------------------------------------------------------------------ */
 /* Main */
 /* ------------------------------------------------------------------ */
 
@@ -300,7 +315,7 @@ export default function LiveDashboard() {
               <div className="hidden xl:block">
                 <div className="text-right">
                   <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                    Last Dashboard Refresh
+                    Last Update
                   </p>
 
                   <p className="mt-0.5 text-[12px] font-medium text-slate-600">
@@ -389,8 +404,12 @@ export default function LiveDashboard() {
                   Message
                 </th>
 
-                <th className="sticky top-0 w-[220px] whitespace-nowrap bg-slate-100 px-3 py-3 text-center text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  Current Status
+                <th className="sticky top-0 w-[100px] bg-slate-100 px-3 py-3 text-center text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Active
+                </th>
+
+                <th className="sticky top-0 w-[100px] bg-slate-100 px-3 py-3 text-center text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Acked
                 </th>
               </tr>
             </thead>
@@ -402,7 +421,7 @@ export default function LiveDashboard() {
             <tbody>
               {alarms.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-16 text-center">
+                  <td colSpan={7} className="px-4 py-16 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
                         <Bell size={22} className="text-slate-400" />
@@ -427,34 +446,29 @@ export default function LiveDashboard() {
                   const active = getActive(alarm);
                   const acked = getAcked(alarm);
 
-                  // Active + Acked => ek j text
-                  const currentStatus = getCurrentStatus(active, acked);
+                  const isCritical = isCriticalAlarm(alarm);
 
-                  // Active/Acked => ALM (red) / RTN (green) / normal
-                  const rowState = getRowState(active, acked);
-                  const isAlm = rowState === 'ALM';
-                  const isRtn = rowState === 'RTN';
-
-                  const rowClass = isAlm
-                    ? 'border-[#FF0000] bg-[#FF0000] hover:bg-[#E60000]'
-                    : isRtn
-                      ? 'border-[#00B050] bg-[#00B050] hover:bg-[#009945]'
-                      : `border-slate-100 hover:bg-sky-50/50 ${
-                          index % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'
-                        }`;
-
-                  // Colored row par text white rakhvu (readable)
-                  const strongRow = isAlm || isRtn;
+                  // Critical + not yet acknowledged => blink.
+                  // Blink hamesha rakhvu hoy to: const shouldBlink = isCritical;
+                  const shouldBlink = isCritical && acked !== true;
 
                   return (
                     <tr
                       key={`${sourceName}-${eventTimestamp}-${index}`}
-                      className={`group border-b transition-colors ${rowClass}`}
+                      className={`group border-b transition-colors ${
+                        isCritical
+                          ? `${
+                              shouldBlink ? 'critical-row-blink' : ''
+                            } border-red-200 bg-red-50 hover:bg-red-100`
+                          : `border-slate-100 hover:bg-sky-50/50 ${
+                              index % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'
+                            }`
+                      }`}
                     >
                       {/* # */}
                       <td
                         className={`whitespace-nowrap px-3 py-2.5 text-center text-[12px] font-medium ${
-                          strongRow ? 'text-white' : 'text-slate-400'
+                          isCritical ? 'text-red-700' : 'text-slate-400'
                         }`}
                       >
                         {index + 1}
@@ -463,7 +477,7 @@ export default function LiveDashboard() {
                       {/* Event Time */}
                       <td
                         className={`whitespace-nowrap px-3 py-2.5 text-[12px] ${
-                          strongRow ? 'text-white' : 'text-slate-500'
+                          isCritical ? 'text-red-700' : 'text-slate-500'
                         }`}
                       >
                         {formatDateTime(eventTimestamp)}
@@ -472,7 +486,7 @@ export default function LiveDashboard() {
                       {/* Source */}
                       <td
                         className={`max-w-[220px] px-3 py-2.5 text-[12px] font-semibold ${
-                          strongRow ? 'text-white' : 'text-slate-700'
+                          isCritical ? 'text-red-800' : 'text-slate-700'
                         }`}
                         title={sourceName}
                       >
@@ -482,13 +496,7 @@ export default function LiveDashboard() {
                       {/* Priority */}
                       <td className="px-3 py-2.5 text-center">
                         {priority === null ? (
-                          <span
-                            className={`text-[12px] ${
-                              strongRow ? 'text-white' : 'text-slate-400'
-                            }`}
-                          >
-                            -
-                          </span>
+                          <span className="text-[12px] text-slate-400">-</span>
                         ) : (
                           <span
                             className={`inline-flex min-w-[30px] items-center justify-center whitespace-nowrap rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${getPriorityClass(priority)}`}
@@ -501,8 +509,8 @@ export default function LiveDashboard() {
                       {/* Message */}
                       <td
                         className={`max-w-[340px] px-3 py-2.5 text-[12px] ${
-                          strongRow
-                            ? 'font-medium text-white'
+                          isCritical
+                            ? 'font-medium text-red-700'
                             : 'text-slate-600'
                         }`}
                         title={message}
@@ -510,16 +518,14 @@ export default function LiveDashboard() {
                         <div className="truncate">{message}</div>
                       </td>
 
-                      {/* Current Status (Active + Acked merged) */}
-                      <td
-                        className={`whitespace-nowrap px-3 py-2.5 text-center text-[12px] ${
-                          strongRow
-                            ? 'font-semibold text-white'
-                            : 'font-medium text-slate-600'
-                        }`}
-                        title={currentStatus}
-                      >
-                        {currentStatus}
+                      {/* Active */}
+                      <td className="px-3 py-2.5 text-center">
+                        <BooleanBadge value={active} />
+                      </td>
+
+                      {/* Acked */}
+                      <td className="px-3 py-2.5 text-center">
+                        <BooleanBadge value={acked} />
                       </td>
                     </tr>
                   );

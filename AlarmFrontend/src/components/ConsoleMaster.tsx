@@ -1,10 +1,9 @@
 // src/pages/ConsoleMaster.tsx
 import React, { useEffect, useMemo, useState, type FormEvent } from 'react';
+import Swal from 'sweetalert2';
 import { BiEdit, BiSolidTrash } from 'react-icons/bi';
 import { DataTable } from '../components/DataTable';
 import SelectDropdown from '../features/ui/SelectDropdown';
-import ConfirmDialog from '../features/ui/ConfirmDialog';
-import { ToastContainer, useToast } from '../features/ui/Toast';
 import { createCrudApi } from '../features/lib/createCrudApi';
 
 type Console = {
@@ -40,9 +39,6 @@ const ConsoleMaster: React.FC = () => {
   const consoleApi = useMemo(() => createCrudApi('ConsoleMaster'), []);
   const areaApi = useMemo(() => createCrudApi('AreaMaster'), []);
 
-  // Toast notifications (success / error / warning)
-  const { toasts, showToast, removeToast } = useToast();
-
   const [consoles, setConsoles] = useState<Console[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [search, setSearch] = useState('');
@@ -62,15 +58,8 @@ const ConsoleMaster: React.FC = () => {
   const [editingId, setEditingId] = useState<number | null>(null);
 
   const [page, setPage] = useState(1);
-  const [sortKey, setSortKey] = useState<keyof Console | undefined>(undefined);
+  const [sortKey, setSortKey] = useState<keyof Console>('consoleName');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
-
-  // Delete confirmation modal state
-  const [deleteTarget, setDeleteTarget] = useState<{
-    consoleId: number;
-    consoleName: string;
-  } | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   // ------------------------------------------------------------
   // GET BACKEND MESSAGE
@@ -120,7 +109,6 @@ const ConsoleMaster: React.FC = () => {
           ? responseData
           : [];
 
-      // DataTable needs an "id" field, so map consoleId to id
       const consoleList: Console[] = rawConsoleList.map((c: any) => ({
         ...c,
         id: c.consoleId,
@@ -134,8 +122,7 @@ const ConsoleMaster: React.FC = () => {
         'Something went wrong while fetching consoles.'
       );
       setConsoles([]);
-      // Warning toast instead of Swal
-      showToast('warning', backendMessage);
+      Swal.fire('Warning', backendMessage, 'warning');
     } finally {
       setListLoading(false);
     }
@@ -221,7 +208,6 @@ const ConsoleMaster: React.FC = () => {
       [name]: value,
     }));
 
-    // Live validation for the console name field
     if (name === 'consoleName') {
       setErrors((prev) => ({
         ...prev,
@@ -230,7 +216,6 @@ const ConsoleMaster: React.FC = () => {
     }
   };
 
-  // Area dropdown change handler
   const handleAreaChange = (opt: AreaOption | null) => {
     const value = opt ? opt.value : 0;
 
@@ -262,7 +247,7 @@ const ConsoleMaster: React.FC = () => {
   };
 
   // ------------------------------------------------------------
-  // EDIT - GET BY ID (fills the form at the top of the page)
+  // EDIT - GET BY ID
   // ------------------------------------------------------------
   const handleEdit = async (consoleId: number) => {
     try {
@@ -275,7 +260,7 @@ const ConsoleMaster: React.FC = () => {
       const consoleItem: Console | null = res?.data?.data ?? res?.data ?? null;
 
       if (!consoleItem) {
-        showToast('error', 'Console details not found.');
+        Swal.fire('Error', 'Console details not found.', 'error');
         return;
       }
 
@@ -297,7 +282,6 @@ const ConsoleMaster: React.FC = () => {
       setIsEdit(true);
       setEditingId(actualConsoleId);
 
-      // Scroll up so the user can see the edit form
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       console.error('Failed to load console:', err);
@@ -305,7 +289,7 @@ const ConsoleMaster: React.FC = () => {
         err,
         'Failed to load console details.'
       );
-      showToast('error', backendMessage);
+      Swal.fire('Error', backendMessage, 'error');
     } finally {
       setLoading(false);
     }
@@ -358,13 +342,17 @@ const ConsoleMaster: React.FC = () => {
         throw new Error(responseData.message || 'Failed to save console.');
       }
 
-      // Decide the message on the frontend, because the backend may return
-      // the same "created" message for both add and update
-      const successMessage = isEdit
-        ? 'Console updated successfully.'
-        : 'Console added successfully.';
+      const successMessage =
+        responseData.message ||
+        (isEdit
+          ? 'Console updated successfully.'
+          : 'Console added successfully.');
 
-      showToast('success', successMessage);
+      await Swal.fire(
+        isEdit ? 'Console Updated!' : 'Console Created!',
+        successMessage,
+        'success'
+      );
 
       resetForm();
       await fetchConsoles();
@@ -375,7 +363,7 @@ const ConsoleMaster: React.FC = () => {
         err?.response?.data?.error ||
         err?.message ||
         'Failed to save console.';
-      showToast('error', backendMessage);
+      Swal.fire('Error', backendMessage, 'error');
     } finally {
       setLoading(false);
     }
@@ -384,35 +372,39 @@ const ConsoleMaster: React.FC = () => {
   // ------------------------------------------------------------
   // DELETE
   // ------------------------------------------------------------
-  // Open the delete confirmation modal
-  const askDelete = (consoleId: number, consoleName: string) => {
-    setDeleteTarget({ consoleId, consoleName });
-  };
+  const handleDelete = async (consoleId: number, consoleName: string) => {
+    const result = await Swal.fire({
+      title: 'Are you sure?',
+      html: `You want to delete console: <strong>${consoleName}</strong>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes',
+      cancelButtonText: 'Cancel',
+      customClass: {
+        confirmButton:
+          'bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded',
+        cancelButton:
+          'ms-2 bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded',
+      },
+    });
 
-  // Close the modal (ignored while the delete request is running)
-  const cancelDelete = () => {
-    if (!deleting) setDeleteTarget(null);
-  };
-
-  // Confirmed: call the delete API
-  const confirmDelete = async () => {
-    if (!deleteTarget) {
+    if (!result.isConfirmed) {
       return;
     }
 
-    const { consoleId } = deleteTarget;
-
     try {
-      setDeleting(true);
+      setLoading(true);
 
       await consoleApi.delete(
         `DeleteConsole?consoleId=${encodeURIComponent(String(consoleId))}`
       );
 
-      setDeleteTarget(null);
-      showToast('success', 'Console has been deleted successfully.');
+      await Swal.fire(
+        'Deleted',
+        'Console has been deleted successfully.',
+        'success'
+      );
 
-      // If the deleted console was being edited, clear the form
       if (editingId === consoleId) {
         resetForm();
       }
@@ -421,15 +413,14 @@ const ConsoleMaster: React.FC = () => {
     } catch (err: any) {
       console.error('Delete console failed:', err);
       const backendMessage = getBackendMessage(err, 'Delete failed.');
-      setDeleteTarget(null);
-      showToast('error', backendMessage);
+      Swal.fire('Error', backendMessage, 'error');
     } finally {
-      setDeleting(false);
+      setLoading(false);
     }
   };
 
   // ------------------------------------------------------------
-  // SEARCH (client-side filter on console name and area name)
+  // SEARCH
   // ------------------------------------------------------------
   const filteredConsoles = useMemo(() => {
     const searchTerm = search.trim().toLowerCase();
@@ -449,14 +440,9 @@ const ConsoleMaster: React.FC = () => {
   }, [consoles, search, areaNameMap]);
 
   // ------------------------------------------------------------
-  // SORT (only when the user clicks a column header)
+  // SORT
   // ------------------------------------------------------------
   const sortedConsoles = useMemo(() => {
-    // No column selected: keep the same order as the API response
-    if (!sortKey) {
-      return filteredConsoles;
-    }
-
     const result = [...filteredConsoles];
 
     result.sort((a, b) => {
@@ -488,7 +474,6 @@ const ConsoleMaster: React.FC = () => {
     return sortedConsoles.slice(startIndex, startIndex + PAGE_SIZE);
   }, [sortedConsoles, page]);
 
-  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) {
       setPage(totalPages);
@@ -508,19 +493,15 @@ const ConsoleMaster: React.FC = () => {
   };
 
   // ------------------------------------------------------------
-  // SORT HANDLER (asc -> desc -> original API order)
+  // SORT HANDLER
   // ------------------------------------------------------------
   const handleSort = (key: keyof Console) => {
-    if (sortKey !== key) {
+    if (sortKey === key) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
       setSortKey(key);
       setSortOrder('asc');
-    } else if (sortOrder === 'asc') {
-      setSortOrder('desc');
-    } else {
-      setSortKey(undefined);
-      setSortOrder('asc');
     }
-
     setPage(1);
   };
 
@@ -634,7 +615,7 @@ const ConsoleMaster: React.FC = () => {
               </div>
             )} */}
 
-            {/* SUBMIT BUTTON */}
+            {/* BUTTON */}
             <div className="flex items-end gap-2">
               <button
                 type="submit"
@@ -741,24 +722,22 @@ const ConsoleMaster: React.FC = () => {
                   accessor: 'actions',
                   render: (row: Console) => (
                     <div className="flex justify-center gap-1">
-                      {/* Edit fills the form above (no modal needed) */}
                       <button
                         type="button"
                         onClick={() => handleEdit(row.consoleId)}
-                        disabled={loading || deleting}
+                        disabled={loading}
                         className="text-sky-600 hover:text-sky-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Edit console"
                       >
                         <BiEdit className="text-xl me-2" />
                       </button>
 
-                      {/* Delete opens the confirmation modal */}
                       <button
                         type="button"
                         onClick={() =>
-                          askDelete(row.consoleId, row.consoleName)
+                          handleDelete(row.consoleId, row.consoleName)
                         }
-                        disabled={loading || deleting}
+                        disabled={loading}
                         className="text-red-500 hover:text-red-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Delete console"
                       >
@@ -781,29 +760,6 @@ const ConsoleMaster: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Delete confirmation modal */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete Console?"
-        message={
-          <>
-            Are you sure you want to delete{' '}
-            <strong className="text-gray-700">
-              {deleteTarget?.consoleName}
-            </strong>
-            ? This action cannot be undone.
-          </>
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={cancelDelete}
-      />
-
-      {/* Top-right toast notifications */}
-      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };

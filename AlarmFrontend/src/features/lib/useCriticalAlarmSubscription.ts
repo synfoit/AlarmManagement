@@ -1,11 +1,9 @@
 // src/features/lib/useCriticalAlarmSubscription.ts
 
-import { useEffect, useRef } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useEffect } from 'react';
+import { useDispatch } from 'react-redux';
 
-import type { RootState } from '../../app/store';
 import { criticalAlarmSignalRService } from './criticalAlarmSignalRService';
-import { persistAlarms } from './criticalAlarmStorage';
 import {
   criticalAlarmsReceived,
   criticalConnectionStateChanged,
@@ -71,6 +69,10 @@ function normalize(raw: unknown): CriticalAlarm | null {
   const eventId = toText(pick(data, ['eventId', 'eventID']));
   const notificationId = toText(pick(data, ['id']));
 
+  /*
+   * Dedupe key: notification Id (har notification row unique), na hoy to eventId.
+   * (EventID ek j alarm na alag state-updates ma repeat thai shake, etle pehla Id.)
+   */
   const uniquePart =
     notificationId !== '-'
       ? notificationId
@@ -95,6 +97,7 @@ function normalize(raw: unknown): CriticalAlarm | null {
     active: toBool(pick(data, ['active'])),
     acked: toBool(pick(data, ['acked'])),
 
+    // navi
     collectorId: toNullableText(pick(data, ['collectorId', 'collectorID'])),
     collectorName: toNullableText(pick(data, ['collectorName'])),
   };
@@ -105,44 +108,26 @@ function normalize(raw: unknown): CriticalAlarm | null {
 /* ------------------------------------------------------------------ */
 
 /**
- * App ma FAKT EK J JAGYAE call karvo (Header ma).
+ * App ma FAKT EK J JAGYAE call karvo (Header ma). Header login pachhi
+ * hamesha mounted hoy chhe, etle badha pages ma alerts male chhe.
  */
 export function useCriticalAlarmSubscription() {
   const dispatch = useDispatch();
-  const alarms = useSelector((state: RootState) => state.criticalAlarms.alarms);
-
-  const alarmsRef = useRef(alarms);
-  alarmsRef.current = alarms;
-
-  // Alarms badlay tyare turant save
-  useEffect(() => {
-    persistAlarms(alarms);
-  }, [alarms]);
-
-  // Refresh / tab close vakhte last state pan save thai jay
-  useEffect(() => {
-    const flush = () => persistAlarms(alarmsRef.current);
-
-    window.addEventListener('pagehide', flush);
-    window.addEventListener('beforeunload', flush);
-
-    return () => {
-      window.removeEventListener('pagehide', flush);
-      window.removeEventListener('beforeunload', flush);
-    };
-  }, []);
 
   useEffect(() => {
     void criticalAlarmSignalRService.start({
       onAlarm: (payload) => {
+        // Raw payload exactly as received from the hub
+        // console.log('[Critical] raw payload:', payload);
+
         const list = Array.isArray(payload) ? payload : [payload];
 
-        const next = list
+        const alarms = list
           .map(normalize)
           .filter((alarm): alarm is CriticalAlarm => alarm !== null);
 
-        if (next.length > 0) {
-          dispatch(criticalAlarmsReceived(next));
+        if (alarms.length > 0) {
+          dispatch(criticalAlarmsReceived(alarms));
         }
       },
       onStateChange: (state) => {

@@ -1,21 +1,20 @@
 // src/pages/ConnectionString.tsx
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import Swal from 'sweetalert2';
 import { BiEdit, BiSolidTrash } from 'react-icons/bi';
 import { DataTable } from '../components/DataTable';
-import ConfirmDialog from '../features/ui/ConfirmDialog';
-import { ToastContainer, useToast } from '../features/ui/Toast';
 import { createCrudApi } from '../features/lib/createCrudApi';
 import { notifyCollectorsChanged } from '../features/lib/collectorEvents';
 
 /* -------------------------------------------------------------------------- */
-/* Route paths — change these to match the paths set in your router           */
-/*   <Route path="/Collector-settings" element={<CollectorSettings />} />     */
-/*   <Route path="/Collector-settings/:id" element={<CollectorSettings />} /> */
+/* Route paths — apna router ma je path set karyo hoy te mujab badlo          */
+/*   <Route path="/connector-settings" element={<ConnectorSettings />} />     */
+/*   <Route path="/connector-settings/:id" element={<ConnectorSettings />} /> */
 /* -------------------------------------------------------------------------- */
-const COLLECTOR_SETTINGS_PATH = '/collector-setting';
+const CONNECTOR_SETTINGS_PATH = '/connection-setting';
 
-type Collector = {
+type Connector = {
   id: number; // Required by DataTable
   collectorId: number;
   collectorName: string;
@@ -24,30 +23,18 @@ type Collector = {
 
 const PAGE_SIZE = 10;
 
-const CollectorList: React.FC = () => {
+const ConnectionList: React.FC = () => {
   const navigate = useNavigate();
   const api = useMemo(() => createCrudApi('collector-configs'), []);
 
-  // Toast notifications (success / error / warning)
-  const { toasts, showToast, removeToast } = useToast();
-
-  const [collectors, setCollectors] = useState<Collector[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [listLoading, setListLoading] = useState(false);
 
   const [page, setPage] = useState(1);
-  const [sortKey, setSortKey] = useState<keyof Collector | undefined>(
-    undefined
-  );
+  const [sortKey, setSortKey] = useState<keyof Connector>('collectorName');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
-
-  // Delete confirmation modal state
-  const [deleteTarget, setDeleteTarget] = useState<{
-    collectorId: number;
-    collectorName: string;
-  } | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   // ------------------------------------------------------------
   // GET BACKEND MESSAGE
@@ -62,10 +49,10 @@ const CollectorList: React.FC = () => {
   };
 
   // ------------------------------------------------------------
-  // GET ALL CollectorS
+  // GET ALL CONNECTORS
   // GET /collector-configs/data?includeInactive=false
   // ------------------------------------------------------------
-  const fetchCollectors = async () => {
+  const fetchConnectors = async () => {
     setListLoading(true);
     try {
       const res = await api.get<any>('data?includeInactive=false');
@@ -77,24 +64,22 @@ const CollectorList: React.FC = () => {
           ? responseData
           : [];
 
-      // DataTable needs an "id" field, so map collectorId to id
-      const list: Collector[] = rawList.map((c: any) => ({
+      const list: Connector[] = rawList.map((c: any) => ({
         ...c,
         id: c.collectorId,
       }));
 
-      setCollectors(list);
+      setConnectors(list);
     } catch (err: any) {
-      console.error('Failed to load collectors:', err);
-      setCollectors([]);
-
-      // Warning toast instead of Swal
-      showToast(
-        'warning',
+      console.error('Failed to load connectors:', err);
+      setConnectors([]);
+      Swal.fire(
+        'Warning',
         getBackendMessage(
           err,
-          'Something went wrong while fetching collectors.'
-        )
+          'Something went wrong while fetching connectors.'
+        ),
+        'warning'
       );
     } finally {
       setListLoading(false);
@@ -102,82 +87,77 @@ const CollectorList: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchCollectors();
+    fetchConnectors();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ------------------------------------------------------------
-  // ADD / EDIT -> open Collector Settings screen
+  // ADD / EDIT -> open Connector Settings screen
   // ------------------------------------------------------------
-  const handleAdd = () => navigate(COLLECTOR_SETTINGS_PATH);
+  const handleAdd = () => navigate(CONNECTOR_SETTINGS_PATH);
 
   const handleEdit = (collectorId: number) =>
-    navigate(`${COLLECTOR_SETTINGS_PATH}/${collectorId}`);
+    navigate(`${CONNECTOR_SETTINGS_PATH}/${collectorId}`);
 
   // ------------------------------------------------------------
   // DELETE
   // DELETE /collector-configs/{id}
   // ------------------------------------------------------------
-  // Open the delete confirmation modal
-  const askDelete = (collectorId: number, collectorName: string) => {
-    setDeleteTarget({ collectorId, collectorName });
-  };
+  const handleDelete = async (collectorId: number, collectorName: string) => {
+    const result = await Swal.fire({
+      title: 'Are you sure?',
+      html: `You want to delete connector: <strong>${collectorName}</strong>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes',
+      cancelButtonText: 'Cancel',
+      customClass: {
+        confirmButton:
+          'bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded',
+        cancelButton:
+          'ms-2 bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded',
+      },
+    });
 
-  // Close the modal (ignored while the delete request is running)
-  const cancelDelete = () => {
-    if (!deleting) setDeleteTarget(null);
-  };
-
-  // Confirmed: call the delete API
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-
-    const { collectorId } = deleteTarget;
+    if (!result.isConfirmed) return;
 
     try {
-      setDeleting(true);
-
+      setLoading(true);
       await api.delete(`${collectorId}`);
 
-      setDeleteTarget(null);
-      showToast('success', 'Collector has been deleted successfully.');
+      await Swal.fire(
+        'Deleted',
+        'Connector has been deleted successfully.',
+        'success'
+      );
 
-      await fetchCollectors();
-
-      // Tell other screens that the collector list has changed
+      await fetchConnectors();
       notifyCollectorsChanged();
     } catch (err: any) {
-      console.error('Delete collector failed:', err);
-
-      setDeleteTarget(null);
-      showToast('error', getBackendMessage(err, 'Delete failed.'));
+      console.error('Delete connector failed:', err);
+      Swal.fire('Error', getBackendMessage(err, 'Delete failed.'), 'error');
     } finally {
-      setDeleting(false);
+      setLoading(false);
     }
   };
 
   // ------------------------------------------------------------
   // SEARCH
   // ------------------------------------------------------------
-  const filteredCollectors = useMemo(() => {
+  const filteredConnectors = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return collectors;
+    if (!term) return connectors;
 
-    return collectors.filter((c) =>
+    return connectors.filter((c) =>
       (c.collectorName || '').toLowerCase().includes(term)
     );
-  }, [collectors, search]);
+  }, [connectors, search]);
 
   // ------------------------------------------------------------
-  // SORT (only when the user clicks a column header)
+  // SORT
   // ------------------------------------------------------------
-  const sortedCollectors = useMemo(() => {
-    // No column selected: keep the same order as the API response
-    if (!sortKey) {
-      return filteredCollectors;
-    }
-
-    const result = [...filteredCollectors];
+  const sortedConnectors = useMemo(() => {
+    const result = [...filteredConnectors];
 
     result.sort((a, b) => {
       const aValue = a[sortKey] ?? '';
@@ -196,22 +176,21 @@ const CollectorList: React.FC = () => {
     });
 
     return result;
-  }, [filteredCollectors, sortKey, sortOrder]);
+  }, [filteredConnectors, sortKey, sortOrder]);
 
   // ------------------------------------------------------------
   // PAGINATION
   // ------------------------------------------------------------
   const totalPages = Math.max(
     1,
-    Math.ceil(sortedCollectors.length / PAGE_SIZE)
+    Math.ceil(sortedConnectors.length / PAGE_SIZE)
   );
 
-  const paginatedCollectors = useMemo(() => {
+  const paginatedConnectors = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
-    return sortedCollectors.slice(start, start + PAGE_SIZE);
-  }, [sortedCollectors, page]);
+    return sortedConnectors.slice(start, start + PAGE_SIZE);
+  }, [sortedConnectors, page]);
 
-  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
@@ -223,20 +202,13 @@ const CollectorList: React.FC = () => {
     setPage(1);
   };
 
-  // ------------------------------------------------------------
-  // SORT HANDLER (asc -> desc -> original API order)
-  // ------------------------------------------------------------
-  const handleSort = (key: keyof Collector) => {
-    if (sortKey !== key) {
+  const handleSort = (key: keyof Connector) => {
+    if (sortKey === key) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
       setSortKey(key);
       setSortOrder('asc');
-    } else if (sortOrder === 'asc') {
-      setSortOrder('desc');
-    } else {
-      setSortKey(undefined);
-      setSortOrder('asc');
     }
-
     setPage(1);
   };
 
@@ -246,7 +218,7 @@ const CollectorList: React.FC = () => {
   return (
     <>
       <h1 className="text-lg font-semibold text-gray-700 uppercase">
-        Collector List
+        Connection List
       </h1>
 
       <div className="p-4">
@@ -291,48 +263,46 @@ const CollectorList: React.FC = () => {
                 onClick={handleAdd}
                 className="px-4 py-2 text-sm rounded bg-sky-600 text-white hover:bg-sky-700 focus:outline-none"
               >
-                Add Collector
+                Add Connection
               </button>
             </div>
           </div>
 
           {listLoading ? (
             <div className="py-10 text-center text-sm text-gray-500">
-              Loading collectors...
+              Loading connections...
             </div>
           ) : (
-            <DataTable<Collector>
+            <DataTable<Connector>
               columns={[
                 {
-                  label: 'Collector Name',
+                  label: 'Connection Name',
                   accessor: 'collectorName',
                   sortable: true,
                 },
                 {
                   label: 'Actions',
                   accessor: 'actions',
-                  render: (row: Collector) => (
+                  render: (row: Connector) => (
                     <div className="flex justify-center gap-1">
-                      {/* Edit opens the Collector Settings screen */}
                       <button
                         type="button"
                         onClick={() => handleEdit(row.collectorId)}
-                        disabled={loading || deleting}
+                        disabled={loading}
                         className="text-sky-600 hover:text-sky-700 disabled:text-gray-400 disabled:cursor-not-allowed"
-                        title="Edit collector"
+                        title="Edit connection"
                       >
                         <BiEdit className="text-xl me-2" />
                       </button>
 
-                      {/* Delete opens the confirmation modal */}
                       <button
                         type="button"
                         onClick={() =>
-                          askDelete(row.collectorId, row.collectorName)
+                          handleDelete(row.collectorId, row.collectorName)
                         }
-                        disabled={loading || deleting}
+                        disabled={loading}
                         className="text-red-500 hover:text-red-700 disabled:text-gray-400 disabled:cursor-not-allowed"
-                        title="Delete collector"
+                        title="Delete connection"
                       >
                         <BiSolidTrash className="text-xl" />
                       </button>
@@ -340,7 +310,7 @@ const CollectorList: React.FC = () => {
                   ),
                 },
               ]}
-              paginatedData={paginatedCollectors}
+              paginatedData={paginatedConnectors}
               search={search}
               setSearch={setSearch}
               sortKey={sortKey}
@@ -353,31 +323,8 @@ const CollectorList: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Delete confirmation modal */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete Collector?"
-        message={
-          <>
-            Are you sure you want to delete{' '}
-            <strong className="text-gray-700">
-              {deleteTarget?.collectorName}
-            </strong>
-            ? This action cannot be undone.
-          </>
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={cancelDelete}
-      />
-
-      {/* Top-right toast notifications */}
-      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };
 
-export default CollectorList;
+export default ConnectionList;

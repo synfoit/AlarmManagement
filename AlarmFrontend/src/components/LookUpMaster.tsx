@@ -1,18 +1,11 @@
 // src/pages/LookUpMaster.tsx
 
 import React, { useEffect, useMemo, useState, type FormEvent } from 'react';
-import {
-  BiEdit,
-  BiErrorCircle,
-  BiPlus,
-  BiSave,
-  BiSolidTrash,
-} from 'react-icons/bi';
+import Swal from 'sweetalert2';
+import { BiEdit, BiPlus, BiSave, BiSolidTrash } from 'react-icons/bi';
 import { DataTable } from '../components/DataTable';
 import { createCrudApi } from '../features/lib/createCrudApi';
 import SelectDropdown from '../features/ui/SelectDropdown';
-import ConfirmDialog from '../features/ui/ConfirmDialog';
-import { ToastContainer, useToast } from '../features/ui/Toast';
 
 /* ------------------------------------------------------------------ */
 /* Types */
@@ -128,13 +121,6 @@ const isRowDirty = (r: DetailRow) =>
 const isRowBlank = (r: DetailRow) =>
   r.sourceValue.trim() === '' && r.targetValue.trim() === '';
 
-// a row that has real unsaved work:
-//  - a new row (id 0) where the user typed something, or
-//  - an existing row that was edited but not saved
-// (a brand-new BLANK row is ignored - nothing would be lost)
-const hasUnsavedWork = (r: DetailRow) =>
-  isRowDirty(r) && !(r.id === 0 && isRowBlank(r));
-
 // accepts both a plain array and a { data: [...] } wrapper
 function asList<T>(payload: unknown): T[] {
   if (Array.isArray(payload)) return payload as T[];
@@ -212,18 +198,13 @@ const ROW_GRID =
 const LookUpMaster: React.FC = () => {
   const lookupApi = useMemo(() => createCrudApi(RESOURCE_NAME), []);
 
-  // Toast notifications (success / error / warning)
-  const { toasts, showToast, removeToast } = useToast();
-
   /* ---------------- list state ---------------- */
 
   const [tables, setTables] = useState<LookupTable[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [sortKey, setSortKey] = useState<keyof LookupRow | undefined>(
-    undefined
-  );
+  const [sortKey, setSortKey] = useState<keyof LookupRow>('lookupName');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
   /* ---------------- form state ---------------- */
@@ -244,21 +225,6 @@ const LookUpMaster: React.FC = () => {
   // details as the server currently has them (sent along with the PUT)
   const [savedDetails, setSavedDetails] = useState<LookupDetail[]>([]);
 
-  /* ---------------- delete confirmation modals ---------------- */
-
-  // Lookup table delete
-  const [deleteTarget, setDeleteTarget] = useState<{
-    id: number;
-    name: string;
-  } | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  // Lookup value (row) delete
-  const [rowDeleteTarget, setRowDeleteTarget] = useState<DetailRow | null>(
-    null
-  );
-  const [rowDeleting, setRowDeleting] = useState(false);
-
   /* ------------------------------------------------------------ */
   /* GET ALL  (GET /api/etl/lookup-tables)                         */
   /* ------------------------------------------------------------ */
@@ -277,9 +243,10 @@ const LookUpMaster: React.FC = () => {
 
       setTables([]);
 
-      showToast(
-        'warning',
-        getBackendMessage(err, 'Something went wrong while fetching lookups.')
+      Swal.fire(
+        'Warning',
+        getBackendMessage(err, 'Something went wrong while fetching lookups.'),
+        'warning'
       );
     } finally {
       setListLoading(false);
@@ -459,7 +426,14 @@ const LookUpMaster: React.FC = () => {
       // keeps the "values" column of the list in sync
       fetchTables();
 
-      showToast('success', 'Lookup value saved.');
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: 'success',
+        title: 'Lookup value saved',
+        showConfirmButton: false,
+        timer: 1500,
+      });
     } catch (err: any) {
       console.error('Save lookup value failed:', err);
 
@@ -473,10 +447,9 @@ const LookUpMaster: React.FC = () => {
     }
   };
 
-  // remove a row
-  //   not saved on the server -> dropped locally (no confirmation needed)
-  //   saved row (edit mode)   -> opens the confirmation modal
-  const removeRow = (row: DetailRow) => {
+  // remove a row (edit mode saved row -> DELETE /details/{detailId})
+  const removeRow = async (row: DetailRow) => {
+    // not saved on the server -> just drop it locally
     if (row.id === 0 || !isEdit) {
       setDetailRows((prev) => {
         const next = prev.filter((r) => r.key !== row.key);
@@ -487,21 +460,23 @@ const LookUpMaster: React.FC = () => {
       return;
     }
 
-    setRowDeleteTarget(row);
-  };
+    const result = await Swal.fire({
+      title: 'Are you sure?',
+      html: `You want to delete value: <strong>${row.savedSource} → ${row.savedTarget}</strong>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes',
+      cancelButtonText: 'Cancel',
+      customClass: {
+        confirmButton:
+          'bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded',
+        cancelButton:
+          'ms-2 bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded',
+      },
+    });
 
-  // Close the row delete modal (ignored while the request is running)
-  const cancelRowDelete = () => {
-    if (!rowDeleting) setRowDeleteTarget(null);
-  };
+    if (!result.isConfirmed) return;
 
-  // Confirmed: DELETE /details/{detailId}
-  const confirmRowDelete = async () => {
-    if (!rowDeleteTarget) return;
-
-    const row = rowDeleteTarget;
-
-    setRowDeleting(true);
     updateRow(row.key, { busy: true });
 
     try {
@@ -517,25 +492,21 @@ const LookUpMaster: React.FC = () => {
 
       fetchTables();
 
-      setRowDeleteTarget(null);
-
-      showToast(
-        'success',
-        res?.data?.message || 'Lookup value deleted successfully.'
+      Swal.fire(
+        'Deleted',
+        res?.data?.message || 'Lookup value deleted successfully.',
+        'success'
       );
     } catch (err: any) {
       console.error('Delete lookup value failed:', err);
 
       updateRow(row.key, { busy: false });
 
-      setRowDeleteTarget(null);
-
-      showToast(
-        'error',
-        getBackendMessage(err, 'Failed to delete lookup value.')
+      Swal.fire(
+        'Error',
+        getBackendMessage(err, 'Failed to delete lookup value.'),
+        'error'
       );
-    } finally {
-      setRowDeleting(false);
     }
   };
 
@@ -552,7 +523,7 @@ const LookUpMaster: React.FC = () => {
       const raw = asTable(res?.data);
 
       if (!raw) {
-        showToast('error', 'Lookup details not found.');
+        Swal.fire('Error', 'Lookup details not found.', 'error');
         return;
       }
 
@@ -577,28 +548,19 @@ const LookUpMaster: React.FC = () => {
       setIsEdit(true);
       setEditingId(table.id || id);
 
-      // Scroll up so the user can see the edit form
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       console.error('Failed to load lookup:', err);
 
-      showToast(
-        'error',
-        getBackendMessage(err, 'Failed to load lookup details.')
+      Swal.fire(
+        'Error',
+        getBackendMessage(err, 'Failed to load lookup details.'),
+        'error'
       );
     } finally {
       setLoading(false);
     }
   };
-
-  /* ------------------------------------------------------------ */
-  /* UNSAVED VALUE ROWS (edit mode)                                */
-  /* ------------------------------------------------------------ */
-
-  // Rows the user added / edited but did not save with the row save icon.
-  // While any exist, the main Update button is blocked and a warning is shown.
-  const unsavedRowCount = isEdit ? detailRows.filter(hasUnsavedWork).length : 0;
-  const hasUnsavedRows = unsavedRowCount > 0;
 
   /* ------------------------------------------------------------ */
   /* ADD / UPDATE                                                  */
@@ -608,15 +570,6 @@ const LookUpMaster: React.FC = () => {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-
-    // safety net (the button is already disabled, this covers Enter key)
-    if (isEdit && hasUnsavedRows) {
-      showToast(
-        'warning',
-        'Save or remove the unsaved lookup value rows before updating.'
-      );
-      return;
-    }
 
     // ---- validate name ----
     const nameError = validateName(formData.lookupName);
@@ -674,7 +627,11 @@ const LookUpMaster: React.FC = () => {
           ? 'Lookup updated successfully.'
           : 'Lookup created successfully.');
 
-      showToast('success', message);
+      await Swal.fire(
+        isEdit ? 'Lookup Updated!' : 'Lookup Created!',
+        message,
+        'success'
+      );
 
       resetForm();
       await fetchTables();
@@ -682,7 +639,11 @@ const LookUpMaster: React.FC = () => {
       console.error('Save lookup failed:', err, payload);
 
       // e.g. { "message": "Lookup name already exists." }
-      showToast('error', getBackendMessage(err, 'Failed to save lookup.'));
+      Swal.fire(
+        'Error',
+        getBackendMessage(err, 'Failed to save lookup.'),
+        'error'
+      );
     } finally {
       setLoading(false);
     }
@@ -692,49 +653,44 @@ const LookUpMaster: React.FC = () => {
   /* DELETE  (DELETE /api/etl/lookup-tables/{id} -> deactivates)   */
   /* ------------------------------------------------------------ */
 
-  // Open the delete confirmation modal
-  const askDelete = (row: LookupRow) => {
-    // already inactive -> nothing to deactivate
-    if (!row.isActive) return;
+  const handleDelete = async (id: number, name: string) => {
+    const result = await Swal.fire({
+      title: 'Are you sure?',
+      html: `You want to delete lookup: <strong>${name}</strong>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes',
+      cancelButtonText: 'Cancel',
+      customClass: {
+        confirmButton:
+          'bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded',
+        cancelButton:
+          'ms-2 bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded',
+      },
+    });
 
-    setDeleteTarget({ id: row.id, name: row.lookupName });
-  };
-
-  // Close the modal (ignored while the delete request is running)
-  const cancelDelete = () => {
-    if (!deleting) setDeleteTarget(null);
-  };
-
-  // Confirmed: call the delete API
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-
-    const { id } = deleteTarget;
+    if (!result.isConfirmed) return;
 
     try {
-      setDeleting(true);
+      setLoading(true);
 
       const res = await lookupApi.delete<any>(`${id}`);
 
-      setDeleteTarget(null);
-
-      showToast(
-        'success',
-        res?.data?.message || 'Lookup table deactivated successfully.'
+      await Swal.fire(
+        'Deleted',
+        res?.data?.message || 'Lookup table deactivated successfully.',
+        'success'
       );
 
-      // If the deleted lookup was being edited, clear the form
       if (editingId === id) resetForm();
 
       await fetchTables();
     } catch (err: any) {
       console.error('Delete lookup failed:', err);
 
-      setDeleteTarget(null);
-
-      showToast('error', getBackendMessage(err, 'Delete failed.'));
+      Swal.fire('Error', getBackendMessage(err, 'Delete failed.'), 'error');
     } finally {
-      setDeleting(false);
+      setLoading(false);
     }
   };
 
@@ -771,13 +727,7 @@ const LookUpMaster: React.FC = () => {
     );
   }, [rows, search]);
 
-  // SORT (only when the user clicks a column header)
   const sortedRows = useMemo(() => {
-    // No column selected: keep the same order as the API response
-    if (!sortKey) {
-      return filteredRows;
-    }
-
     const result = [...filteredRows];
 
     result.sort((a, b) => {
@@ -807,7 +757,6 @@ const LookUpMaster: React.FC = () => {
     return sortedRows.slice(start, start + PAGE_SIZE);
   }, [sortedRows, page]);
 
-  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
@@ -819,15 +768,11 @@ const LookUpMaster: React.FC = () => {
     setPage(1);
   };
 
-  // SORT HANDLER (asc -> desc -> original API order)
   const handleSort = (key: keyof LookupRow) => {
-    if (sortKey !== key) {
-      setSortKey(key);
-      setSortOrder('asc');
-    } else if (sortOrder === 'asc') {
-      setSortOrder('desc');
+    if (sortKey === key) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
-      setSortKey(undefined);
+      setSortKey(key);
       setSortOrder('asc');
     }
 
@@ -1082,40 +1027,11 @@ const LookUpMaster: React.FC = () => {
             </div>
           </div>
 
-          {/* UNSAVED ROWS WARNING (edit mode) */}
-          {hasUnsavedRows && (
-            <div
-              role="alert"
-              className="mt-5 flex items-start gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-            >
-              <BiErrorCircle className="mt-0.5 shrink-0 text-lg text-amber-500" />
-
-              <p>
-                You have{' '}
-                <strong>
-                  {unsavedRowCount} unsaved lookup value
-                  {unsavedRowCount > 1 ? 's' : ''}
-                </strong>
-                . Click the <BiSave className="inline align-text-bottom" /> save
-                icon on the highlighted row
-                {unsavedRowCount > 1 ? 's' : ''} (or remove{' '}
-                {unsavedRowCount > 1 ? 'them' : 'it'}) before updating.
-              </p>
-            </div>
-          )}
-
           {/* BUTTON */}
-          <div
-            className={`${hasUnsavedRows ? 'mt-3' : 'mt-5'} flex items-center gap-2`}
-          >
+          <div className="mt-5 flex items-center gap-2">
             <button
               type="submit"
-              disabled={loading || hasUnsavedRows}
-              title={
-                hasUnsavedRows
-                  ? 'Save or remove the unsaved lookup values first'
-                  : undefined
-              }
+              disabled={loading}
               className="px-6 py-2 text-sm rounded bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading
@@ -1243,27 +1159,22 @@ const LookUpMaster: React.FC = () => {
                   accessor: 'actions',
                   render: (row: LookupRow) => (
                     <div className="flex justify-center gap-1">
-                      {/* Edit fills the form above (no modal needed) */}
                       <button
                         type="button"
                         onClick={() => handleEdit(row.id)}
-                        disabled={loading || deleting}
+                        disabled={loading}
                         className="text-sky-600 hover:text-sky-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Edit lookup"
                       >
                         <BiEdit className="text-xl me-2" />
                       </button>
 
-                      {/* Delete opens the confirmation modal.
-                          Disabled when the lookup is already inactive. */}
                       <button
                         type="button"
-                        onClick={() => askDelete(row)}
-                        disabled={loading || deleting || !row.isActive}
-                        className="text-red-500 hover:text-red-700 disabled:text-gray-300 disabled:cursor-not-allowed"
-                        title={
-                          row.isActive ? 'Delete lookup' : 'Already inactive'
-                        }
+                        onClick={() => handleDelete(row.id, row.lookupName)}
+                        disabled={loading}
+                        className="text-red-500 hover:text-red-700 disabled:text-gray-400 disabled:cursor-not-allowed"
+                        title="Delete lookup"
                       >
                         <BiSolidTrash className="text-xl" />
                       </button>
@@ -1284,47 +1195,6 @@ const LookUpMaster: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Delete lookup confirmation modal */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete Lookup?"
-        message={
-          <>
-            Are you sure you want to delete{' '}
-            <strong className="text-gray-700">{deleteTarget?.name}</strong>?
-            This action cannot be undone.
-          </>
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={cancelDelete}
-      />
-
-      {/* Delete lookup value (row) confirmation modal */}
-      <ConfirmDialog
-        open={!!rowDeleteTarget}
-        title="Delete Lookup Value?"
-        message={
-          <>
-            Are you sure you want to delete value{' '}
-            <strong className="text-gray-700">
-              {rowDeleteTarget?.savedSource} → {rowDeleteTarget?.savedTarget}
-            </strong>
-            ? This action cannot be undone.
-          </>
-        }
-        confirmText="Delete"
-        cancelText="Cancel"
-        loading={rowDeleting}
-        onConfirm={confirmRowDelete}
-        onCancel={cancelRowDelete}
-      />
-
-      {/* Top-right toast notifications */}
-      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };

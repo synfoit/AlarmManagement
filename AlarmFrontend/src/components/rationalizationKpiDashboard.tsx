@@ -13,7 +13,6 @@ import type { ApexOptions } from 'apexcharts';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { createCrudApi } from '../features/lib/createCrudApi';
-import ChartZoomPanel from '../features/ui/ChartZoomPanel';
 
 /* ========================================================= */
 /* TYPES */
@@ -147,19 +146,6 @@ const PRIORITY_DOT_CLASSES = [
   'bg-[#F59E0B]',
   'bg-[#10B981]',
 ];
-
-/* ========================================================= */
-/* ZOOMABLE CHART SIZING */
-/* ========================================================= */
-
-/*
- * Height of every zoomable chart. The zoom toolbar floats on the
- * card's title row, so it takes no extra space from the chart.
- */
-const CHART_AREA_CLASS = 'h-[280px]';
-
-/* Zoom resizes the chart smoothly instead of re-animating every bar */
-const NO_DYNAMIC_ANIMATION = { enabled: false } as const;
 
 /* ========================================================= */
 /* DATE HELPERS */
@@ -308,8 +294,6 @@ const getXAxisLabelOptions = (): NonNullable<
 
 /* ========================================================= */
 /* SECTION CARD (matches Alarm KPI Dashboard) */
-/* `relative` is required: the chart zoom toolbar is positioned */
-/* against the card, on the right side of its title row.        */
 /* ========================================================= */
 
 function SectionCard({
@@ -327,7 +311,7 @@ function SectionCard({
 }) {
   return (
     <div
-      className={`relative min-w-0 rounded-md border border-slate-200 bg-white p-4 shadow-sm ${className}`}
+      className={`rounded-md border border-slate-200 bg-white p-4 shadow-sm ${className}`}
     >
       <div className="mb-3 flex items-center justify-between">
         <div>
@@ -471,9 +455,6 @@ const RationalizationKpiDashboard = (): JSX.Element => {
 
   const [data, setData] = useState<DashboardResponse | null>(null);
 
-  /* Changes on every successful load -> charts start again at 100% zoom */
-  const [dataVersion, setDataVersion] = useState(0);
-
   const [loading, setLoading] = useState(false);
 
   const [error, setError] = useState('');
@@ -553,7 +534,6 @@ const RationalizationKpiDashboard = (): JSX.Element => {
       console.log('Rationalization KPI Response:', result);
 
       setData(result);
-      setDataVersion((v) => v + 1);
     } catch (err) {
       console.error('Rationalization KPI API Error:', err);
 
@@ -586,23 +566,8 @@ const RationalizationKpiDashboard = (): JSX.Element => {
    * Wrapper around the Alarm Trend chart. We use this to reach into the
    * chart's own rendered SVG and draw the "total" labels ourselves —
    * see the BUGFIX note above syncTrendTotalLabels for why.
-   *
-   * The wrapper now lives INSIDE <ChartZoomPanel>, which only renders its
-   * children after it has measured itself. So the element does not exist
-   * on the first render. A callback ref (stable identity) + state lets the
-   * ResizeObserver effect below attach as soon as the element appears
-   * (also after zoom / full screen re-mounts it).
    */
   const trendChartWrapperRef = useRef<HTMLDivElement | null>(null);
-
-  const [trendWrapperEl, setTrendWrapperEl] = useState<HTMLDivElement | null>(
-    null
-  );
-
-  const setTrendWrapper = useCallback((el: HTMLDivElement | null) => {
-    trendChartWrapperRef.current = el;
-    setTrendWrapperEl(el);
-  }, []);
 
   /*
    * BUGFIX (labels misplaced after Week <-> Month switch):
@@ -730,15 +695,9 @@ const RationalizationKpiDashboard = (): JSX.Element => {
 
         fontFamily: 'inherit',
 
-        // zoom is handled by ChartZoomPanel, not by Apex
-        zoom: {
-          enabled: false,
-        },
-
         animations: {
           enabled: true,
           speed: 500,
-          dynamicAnimation: NO_DYNAMIC_ANIMATION,
         },
       },
 
@@ -910,8 +869,7 @@ const RationalizationKpiDashboard = (): JSX.Element => {
    * - Latest data is read from trendRef (no stale closure).
    * - The sync is re-run a few times shortly after render and
    *   whenever the chart's container is resized (Week/Month changes
-   *   the grid layout and therefore the chart width; zooming changes
-   *   it too).
+   *   the grid layout and therefore the chart width).
    * ======================================================= */
 
   const drawTrendTotalLabels = () => {
@@ -1065,10 +1023,11 @@ const RationalizationKpiDashboard = (): JSX.Element => {
   }, [trend, filters.durationType]);
 
   // Re-draw when the chart container changes size
-  // (Week <-> Month switches the grid between 2 columns and 1 column,
-  //  and zooming / full screen resize the chart as well)
+  // (Week <-> Month switches the grid between 2 columns and 1 column)
   useEffect(() => {
-    if (!trendWrapperEl || typeof ResizeObserver === 'undefined') {
+    const wrapper = trendChartWrapperRef.current;
+
+    if (!wrapper || typeof ResizeObserver === 'undefined') {
       return undefined;
     }
 
@@ -1076,14 +1035,14 @@ const RationalizationKpiDashboard = (): JSX.Element => {
       syncTrendTotalLabels();
     });
 
-    observer.observe(trendWrapperEl);
+    observer.observe(wrapper);
 
     return () => {
       observer.disconnect();
     };
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trendWrapperEl]);
+  }, [trend.length, filters.durationType]);
 
   // Clear pending timers on unmount
   useEffect(() => {
@@ -1103,11 +1062,6 @@ const RationalizationKpiDashboard = (): JSX.Element => {
       },
 
       fontFamily: 'inherit',
-
-      // zoom is handled by ChartZoomPanel, not by Apex
-      zoom: {
-        enabled: false,
-      },
 
       /*
        * Animations are OFF for this chart on purpose: our custom total
@@ -1379,15 +1333,9 @@ const RationalizationKpiDashboard = (): JSX.Element => {
 
       fontFamily: 'inherit',
 
-      // zoom is handled by ChartZoomPanel, not by Apex
-      zoom: {
-        enabled: false,
-      },
-
       animations: {
         enabled: true,
         speed: 500,
-        dynamicAnimation: NO_DYNAMIC_ANIMATION,
       },
     },
 
@@ -1798,7 +1746,7 @@ const RationalizationKpiDashboard = (): JSX.Element => {
 
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-12">
           {/* ---------------------------------------------------- */}
-          {/* Bad Actors  (zoomable) */}
+          {/* Bad Actors */}
           {/* ---------------------------------------------------- */}
 
           <SectionCard
@@ -1807,29 +1755,19 @@ const RationalizationKpiDashboard = (): JSX.Element => {
             className="lg:col-span-5"
           >
             {badActorData.length > 0 ? (
-              <ChartZoomPanel
-                key={`bad-actors-${dataVersion}`}
-                axis="both"
-                title="Bad Actors"
-                className={CHART_AREA_CLASS}
-              >
-                {({ width, height }) => (
-                  <Chart
-                    options={badActorOptions}
-                    series={badActorSeries}
-                    type="bar"
-                    width={width}
-                    height={height}
-                  />
-                )}
-              </ChartZoomPanel>
+              <Chart
+                options={badActorOptions}
+                series={badActorSeries}
+                type="bar"
+                height={Math.max(240, badActorData.length * 28)}
+              />
             ) : (
               <EmptyState message="No alarm data available" height={250} />
             )}
           </SectionCard>
 
           {/* ---------------------------------------------------- */}
-          {/* Chattering Alarm Tags  (zoomable) */}
+          {/* Chattering Alarm Tags */}
           {/* ---------------------------------------------------- */}
 
           <SectionCard
@@ -1838,22 +1776,12 @@ const RationalizationKpiDashboard = (): JSX.Element => {
             className="lg:col-span-5"
           >
             {chatteringData.length > 0 ? (
-              <ChartZoomPanel
-                key={`chattering-${dataVersion}`}
-                axis="both"
-                title="Chattering Alarm Tags"
-                className={CHART_AREA_CLASS}
-              >
-                {({ width, height }) => (
-                  <Chart
-                    options={chatteringOptions}
-                    series={chatteringSeries}
-                    type="bar"
-                    width={width}
-                    height={height}
-                  />
-                )}
-              </ChartZoomPanel>
+              <Chart
+                options={chatteringOptions}
+                series={chatteringSeries}
+                type="bar"
+                height={Math.max(240, chatteringData.length * 28)}
+              />
             ) : (
               <EmptyState
                 message="No chattering alarms in range"
@@ -1906,27 +1834,17 @@ const RationalizationKpiDashboard = (): JSX.Element => {
 
         <div className={`grid grid-cols-1 gap-2 ${trendRowLayout}`}>
           {/* ---------------------------------------------------- */}
-          {/* Alarm Rate  (zoomable) */}
+          {/* Alarm Rate */}
           {/* ---------------------------------------------------- */}
 
           <SectionCard title="Alarm Rate" subtitle="Previous vs Current">
             {trend.length > 0 ? (
-              <ChartZoomPanel
-                key={`alarm-rate-${dataVersion}-${filters.durationType}`}
-                axis="x"
-                title="Alarm Rate"
-                className={CHART_AREA_CLASS}
-              >
-                {({ width, height }) => (
-                  <Chart
-                    options={alarmRateComparisonOptions}
-                    series={alarmRateComparisonSeries}
-                    type="bar"
-                    width={width}
-                    height={height}
-                  />
-                )}
-              </ChartZoomPanel>
+              <Chart
+                options={alarmRateComparisonOptions}
+                series={alarmRateComparisonSeries}
+                type="bar"
+                height={280}
+              />
             ) : (
               <EmptyState
                 message="No alarm rate trend data available"
@@ -1941,7 +1859,7 @@ const RationalizationKpiDashboard = (): JSX.Element => {
           </SectionCard>
 
           {/* ---------------------------------------------------- */}
-          {/* Alarm Trend  (zoomable) */}
+          {/* Alarm Trend */}
           {/* ---------------------------------------------------- */}
 
           <SectionCard
@@ -1950,31 +1868,21 @@ const RationalizationKpiDashboard = (): JSX.Element => {
           >
             {trend.length > 0 ? (
               <>
-                {/*
-                  The panel key forces a clean re-mount when the data loads
-                  or when switching Week <-> Month, so the zoom starts at
-                  100% and the custom total labels are always drawn on a
-                  freshly rendered chart.
-                */}
-                <ChartZoomPanel
-                  key={`alarm-trend-${dataVersion}-${filters.durationType}`}
-                  axis="x"
-                  title="Alarm Trend"
-                  className={CHART_AREA_CLASS}
-                >
-                  {({ width, height }) => (
-                    <div ref={setTrendWrapper} style={{ width, height }}>
-                      <Chart
-                        key={`${filters.durationType}-${trend.length}`}
-                        options={priorityTrendOptions}
-                        series={priorityTrendSeries}
-                        type="bar"
-                        width={width}
-                        height={height}
-                      />
-                    </div>
-                  )}
-                </ChartZoomPanel>
+                <div ref={trendChartWrapperRef}>
+                  {/*
+                    key forces a clean re-mount when switching
+                    Week <-> Month (or when the number of days changes),
+                    so the custom total labels are always drawn on a
+                    freshly rendered chart.
+                  */}
+                  <Chart
+                    key={`${filters.durationType}-${trend.length}`}
+                    options={priorityTrendOptions}
+                    series={priorityTrendSeries}
+                    type="bar"
+                    height={280}
+                  />
+                </div>
 
                 <PriorityTrendLegend />
               </>

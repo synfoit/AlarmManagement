@@ -5,7 +5,6 @@ import screenfull from 'screenfull';
 import { logout } from '../features/auth/authSlice';
 import logoExpanded from '../assets/images/logo.png'; // your normal logo
 import logoCollapsed from '../assets/images/logoCollapsed.png'; // the one you want when collapsed
-import { clearPersistedAlarms } from '../features/lib/criticalAlarmStorage';
 
 import { BsFullscreen } from 'react-icons/bs';
 import { FaBars } from 'react-icons/fa';
@@ -116,7 +115,6 @@ const Header = () => {
 
   const handleLogout = () => {
     dispatch(clearCriticalAlarms());
-    clearPersistedAlarms();
     dispatch(logout());
     navigate('/login', { replace: true });
   };

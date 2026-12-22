@@ -13,7 +13,7 @@ export function DataTable<T extends { id: number | string }>(props: {
   paginatedData: T[];
   search?: string;
   setSearch?: (s: string) => void;
-  sortKey?: keyof T | null; // null = no sorting (keeps API order)
+  sortKey?: keyof T;
   sortOrder?: 'asc' | 'desc';
   handleSort?: (key: keyof T) => void;
   page?: number;

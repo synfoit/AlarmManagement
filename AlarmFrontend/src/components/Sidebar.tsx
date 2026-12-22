@@ -5,14 +5,12 @@ import type { RootState } from '../app/store';
 import type { ComponentType } from 'react';
 
 import {
-  BiHome,
   BiHomeCircle,
   BiChevronDown,
   BiFile,
   BiUserCircle,
   BiCog,
   BiLayer,
-  BiSolidDashboard,
 } from 'react-icons/bi';
 
 import { setSidebarCollapsed } from '../features/ui/uiSlice';
@@ -68,7 +66,7 @@ const DASHBOARD_LINKS = [
 const menuItems: MenuItem[] = [
   {
     key: 'report',
-    label: 'Reports',
+    label: 'Report',
     icon: BiFile,
     path: '/reports',
   },
@@ -80,12 +78,12 @@ const menuItems: MenuItem[] = [
       { label: 'Plant Master', path: '/plant' },
       { label: 'Area Master', path: '/area' },
       { label: 'Console Master', path: '/console' },
-      { label: 'Collector List', path: '/collector-list' },
-      { label: 'Parsing', path: '/parsing-config' },
       { label: 'Source Master', path: '/source' },
-      { label: 'Critical Tags Config', path: '/critical-tags-config' },
       { label: 'Lookup Master', path: '/lookup' },
+      { label: 'Connection List', path: '/connection-list' },
+      { label: 'Parsing', path: '/parsing-config' },
       { label: 'Email Configuration', path: '/email-configuration' },
+      { label: 'Critical Tags Config', path: '/critical-tags-config' },
     ],
   },
   {
@@ -135,11 +133,9 @@ export default function Sidebar() {
     'collectorName'
   );
 
-  // '/home' have Home link mate alag highlight thay chhe,
-  // etle Dashboards active logic ma thi kadhi nakhyu.
-  const isDashboardActive = DASHBOARD_LINKS.some((dashboard) =>
-    pathname.startsWith(dashboard.path)
-  );
+  const isDashboardActive =
+    pathname === '/home' ||
+    DASHBOARD_LINKS.some((dashboard) => pathname.startsWith(dashboard.path));
 
   useEffect(() => {
     const handleResize = () => {
@@ -312,12 +308,6 @@ export default function Sidebar() {
 
     clearHideTimeout();
 
-    // Home ma submenu nathi, etle floating menu nahi
-    if (key === 'home') {
-      setHoverInfo(null);
-      return;
-    }
-
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
 
     setHoverInfo({
@@ -454,28 +444,6 @@ export default function Sidebar() {
         <div className="overflow-y-auto h-full px-2 py-4">
           <ul className="space-y-2 text-sm font-semibold text-gray-600">
             {/* ====================================================== */}
-            {/* HOME */}
-            {/* ====================================================== */}
-            <li
-              onMouseEnter={(e) => handleMouseEnter('home', e)}
-              onMouseLeave={handleMouseLeave}
-            >
-              <NavLink
-                to="/home"
-                end
-                title="Home"
-                className={({ isActive }) =>
-                  `flex items-center w-full px-4 py-2 rounded-md transition hover:bg-gray-100 ${
-                    isActive ? activeBtnClasses : ''
-                  }`
-                }
-              >
-                <BiHomeCircle className="mr-2 text-lg" />
-                {!isCollapsed && <span className="flex-1 text-left">Home</span>}
-              </NavLink>
-            </li>
-
-            {/* ====================================================== */}
             {/* DASHBOARDS */}
             {/* ====================================================== */}
             <li
@@ -492,7 +460,7 @@ export default function Sidebar() {
                     : ''
                 }`}
               >
-                <BiSolidDashboard className="mr-2 text-lg" />
+                <BiHomeCircle className="mr-2 text-lg" />
 
                 {!isCollapsed && (
                   <>

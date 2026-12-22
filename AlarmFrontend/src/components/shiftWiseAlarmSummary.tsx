@@ -12,7 +12,6 @@ import type { ApexOptions } from 'apexcharts';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { createCrudApi } from '../features/lib/createCrudApi';
-import ChartZoomPanel from '../features/ui/ChartZoomPanel';
 
 /* ------------------------------------------------------------------ */
 /* API Response Types */
@@ -76,29 +75,6 @@ interface FloodRangePoint {
 
 const RESOURCE_NAME = 'AlarmKPI';
 const ACTION_NAME = 'ShiftWiseAlarmSummary';
-
-/* ------------------------------------------------------------------ */
-/* Zoomable chart sizing */
-/* ------------------------------------------------------------------ */
-
-/*
- * Height of the zoomable charts. The zoom toolbar floats on the card's
- * title row, so it takes no extra space from the chart.
- */
-const CHART_AREA_CLASS = 'h-[280px]';
-const TIMELINE_AREA_CLASS = 'h-[330px]';
-
-/*
- * Shift Drill Down: both columns share the same fixed height. The bad
- * actors table already scrolls at max-h-[310px]; the chattering sources
- * chart uses the same height and scrolls inside it when there are many
- * tags, instead of growing the whole card.
- */
-const DRILL_DOWN_PANEL_CLASS = 'h-[310px]';
-const DRILL_DOWN_PX_PER_BAR = 28;
-
-/* Zoom resizes the chart smoothly instead of re-animating every bar */
-const NO_DYNAMIC_ANIMATION = { enabled: false } as const;
 
 /* ------------------------------------------------------------------ */
 /* Colors */
@@ -249,8 +225,6 @@ function EmptyState({
 
 /* ------------------------------------------------------------------ */
 /* Section Card */
-/* `relative` is required: the chart zoom toolbar is positioned       */
-/* against the card, on the right side of its title row.              */
 /* ------------------------------------------------------------------ */
 
 function SectionCard({
@@ -268,7 +242,7 @@ function SectionCard({
 }) {
   return (
     <div
-      className={`relative min-w-0 rounded-md border border-slate-200 bg-white p-4 shadow-sm ${className}`}
+      className={`min-w-0 rounded-md border border-slate-200 bg-white p-4 shadow-sm ${className}`}
     >
       <div className="mb-3 flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -417,9 +391,6 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
 
   const [data, setData] = useState<ShiftWiseAlarmResponse | null>(null);
 
-  /* Changes on every successful load -> charts start again at 100% zoom */
-  const [dataVersion, setDataVersion] = useState(0);
-
   const [loading, setLoading] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
@@ -463,7 +434,6 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
       }
 
       setData(json);
-      setDataVersion((v) => v + 1);
     } catch (err) {
       console.error('Shift Wise Alarm Summary API Error:', err);
 
@@ -580,14 +550,8 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
         type: 'bar',
         stacked: true,
         toolbar: { show: false },
-        // zoom is handled by ChartZoomPanel, not by Apex
-        zoom: { enabled: false },
         fontFamily: 'inherit',
-        animations: {
-          enabled: true,
-          speed: 800,
-          dynamicAnimation: NO_DYNAMIC_ANIMATION,
-        },
+        animations: { enabled: true, speed: 800 },
       },
 
       colors: [
@@ -729,14 +693,8 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
       chart: {
         type: 'bar',
         toolbar: { show: false },
-        // zoom is handled by ChartZoomPanel, not by Apex
-        zoom: { enabled: false },
         fontFamily: 'inherit',
-        animations: {
-          enabled: true,
-          speed: 800,
-          dynamicAnimation: NO_DYNAMIC_ANIMATION,
-        },
+        animations: { enabled: true, speed: 800 },
       },
 
       colors: [CHATTER_COLOR, CHATTER_COLOR_LIGHT],
@@ -804,14 +762,8 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
       chart: {
         type: 'line',
         toolbar: { show: false },
-        // zoom is handled by ChartZoomPanel, not by Apex
-        zoom: { enabled: false },
         fontFamily: 'inherit',
-        animations: {
-          enabled: true,
-          speed: 800,
-          dynamicAnimation: NO_DYNAMIC_ANIMATION,
-        },
+        animations: { enabled: true, speed: 800 },
       },
 
       colors: [FLOOD_COLOR, '#F97316'],
@@ -947,14 +899,8 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
       chart: {
         type: 'bar',
         toolbar: { show: false },
-        // zoom is handled by ChartZoomPanel, not by Apex
-        zoom: { enabled: false },
         fontFamily: 'inherit',
-        animations: {
-          enabled: true,
-          speed: 800,
-          dynamicAnimation: NO_DYNAMIC_ANIMATION,
-        },
+        animations: { enabled: true, speed: 800 },
       },
 
       colors: [STANDING_COLOR],
@@ -1128,18 +1074,21 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
     () => ({
       chart: {
         type: 'rangeBar',
-        /*
-         * Apex's own zoom toolbar is replaced by ChartZoomPanel, so the
-         * timeline now looks and behaves like every other chart.
-         */
-        toolbar: { show: false },
-        zoom: { enabled: false },
-        fontFamily: 'inherit',
-        animations: {
-          enabled: true,
-          speed: 800,
-          dynamicAnimation: NO_DYNAMIC_ANIMATION,
+        toolbar: {
+          show: true,
+          tools: {
+            download: false,
+            selection: true,
+            zoom: true,
+            zoomin: true,
+            zoomout: true,
+            pan: true,
+            reset: true,
+          },
         },
+        zoom: { enabled: true },
+        fontFamily: 'inherit',
+        animations: { enabled: true, speed: 800 },
       },
       // Shift-wise red shades (Shift 1 = light, Shift 2 = medium, Shift 3 = dark)
       colors: FLOOD_TIMELINE_COLORS,
@@ -1228,25 +1177,14 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
       chart: {
         type: 'bar',
         toolbar: { show: false },
-        // zoom is handled by ChartZoomPanel, not by Apex
-        zoom: { enabled: false },
         fontFamily: 'inherit',
-        animations: {
-          enabled: true,
-          speed: 800,
-          dynamicAnimation: NO_DYNAMIC_ANIMATION,
-        },
+        animations: { enabled: true, speed: 800 },
       },
 
       colors: [PRIMARY_COLOR],
 
       plotOptions: {
-        bar: {
-          horizontal: true,
-          // few tags -> thinner bars so they do not look huge in the fixed box
-          barHeight: shiftChattering.length <= 6 ? '35%' : '55%',
-          borderRadius: 2,
-        },
+        bar: { horizontal: true, barHeight: '55%', borderRadius: 2 },
       },
 
       dataLabels: {
@@ -1449,22 +1387,12 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
           >
             {hasData && shifts.length > 0 ? (
               <>
-                <ChartZoomPanel
-                  key={`alarm-load-${dataVersion}`}
-                  axis="x"
-                  title="Alarm Count / Load Distribution"
-                  className={CHART_AREA_CLASS}
-                >
-                  {({ width, height }) => (
-                    <Chart
-                      options={alarmLoadOptions}
-                      series={alarmLoadSeries}
-                      type="bar"
-                      width={width}
-                      height={height}
-                    />
-                  )}
-                </ChartZoomPanel>
+                <Chart
+                  options={alarmLoadOptions}
+                  series={alarmLoadSeries}
+                  type="bar"
+                  height={280}
+                />
 
                 <PriorityLegend />
               </>
@@ -1478,22 +1406,12 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
             subtitle="Sources vs total chatter cycles"
           >
             {hasData && shifts.length > 0 ? (
-              <ChartZoomPanel
-                key={`chattering-overview-${dataVersion}`}
-                axis="x"
-                title="Chattering Count"
-                className={CHART_AREA_CLASS}
-              >
-                {({ width, height }) => (
-                  <Chart
-                    options={chatteringOverviewOptions}
-                    series={chatteringOverviewSeries}
-                    type="bar"
-                    width={width}
-                    height={height}
-                  />
-                )}
-              </ChartZoomPanel>
+              <Chart
+                options={chatteringOverviewOptions}
+                series={chatteringOverviewSeries}
+                type="bar"
+                height={280}
+              />
             ) : (
               <EmptyState
                 message="No chattering alarms in range"
@@ -1514,22 +1432,12 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
             subtitle="Event count vs total flood minutes"
           >
             {hasData && shifts.length > 0 ? (
-              <ChartZoomPanel
-                key={`flood-combo-${dataVersion}`}
-                axis="x"
-                title="Alarm Floods"
-                className={CHART_AREA_CLASS}
-              >
-                {({ width, height }) => (
-                  <Chart
-                    options={floodComboOptions}
-                    series={floodComboSeries}
-                    type="line"
-                    width={width}
-                    height={height}
-                  />
-                )}
-              </ChartZoomPanel>
+              <Chart
+                options={floodComboOptions}
+                series={floodComboSeries}
+                type="line"
+                height={280}
+              />
             ) : (
               <EmptyState message="No flood data available" height={250} />
             )}
@@ -1556,22 +1464,12 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
 
           <SectionCard title="Standing Alarm Count" subtitle="Shift-wise">
             {hasData && shifts.length > 0 ? (
-              <ChartZoomPanel
-                key={`standing-${dataVersion}`}
-                axis="x"
-                title="Standing Alarm Count"
-                className={CHART_AREA_CLASS}
-              >
-                {({ width, height }) => (
-                  <Chart
-                    options={standingAlarmOptions}
-                    series={standingAlarmSeries}
-                    type="bar"
-                    width={width}
-                    height={height}
-                  />
-                )}
-              </ChartZoomPanel>
+              <Chart
+                options={standingAlarmOptions}
+                series={standingAlarmSeries}
+                type="bar"
+                height={280}
+              />
             ) : (
               <EmptyState message="No standing alarms found" height={250} />
             )}
@@ -1629,22 +1527,12 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
             className="lg:col-span-2"
           >
             {hasData && floodTimelineSeries.length > 0 ? (
-              <ChartZoomPanel
-                key={`flood-timeline-${dataVersion}`}
-                axis="x"
-                title="Alarm Flood Timeline"
-                className={TIMELINE_AREA_CLASS}
-              >
-                {({ width, height }) => (
-                  <Chart
-                    options={floodTimelineOptions}
-                    series={floodTimelineSeries}
-                    type="rangeBar"
-                    width={width}
-                    height={height}
-                  />
-                )}
-              </ChartZoomPanel>
+              <Chart
+                options={floodTimelineOptions}
+                series={floodTimelineSeries}
+                type="rangeBar"
+                height={330}
+              />
             ) : (
               <EmptyState
                 message="No flood events for this date"
@@ -1739,48 +1627,28 @@ export default function ShiftWiseAlarmSummary(): JSX.Element {
             </div>
 
             {/* ---------------------------------------------------- */}
-            {/* Chattering sources (per source)                       */}
-            {/*                                                       */}
-            {/* This card's title row already holds the Shift tabs,   */}
-            {/* so the zoom toolbar is anchored to THIS block and     */}
-            {/* sits on the "Chattering sources" label line instead.  */}
+            {/* Chattering sources (per source) */}
             {/* ---------------------------------------------------- */}
 
-            <div className="relative min-w-0">
+            <div className="min-w-0">
               <p className="mb-2 text-[13px] font-medium text-slate-500">
                 Chattering sources
               </p>
 
               {shiftChattering.length > 0 ? (
-                <div className={DRILL_DOWN_PANEL_CLASS}>
-                  <ChartZoomPanel
-                    key={`chattering-detail-${dataVersion}-${activeShift}`}
-                    axis="both"
-                    minContentHeight={
-                      shiftChattering.length * DRILL_DOWN_PX_PER_BAR
-                    }
-                    title={`Chattering sources • Shift ${activeShift ?? ''}`}
-                    className="h-full"
-                    toolbarClassName="absolute right-0 top-[-5px] z-20"
-                  >
-                    {({ width, height }) => (
-                      <Chart
-                        options={chatteringDetailOptions}
-                        series={[
-                          {
-                            name: 'Chatter cycles',
-                            data: shiftChattering.map((item) =>
-                              Number(item.chatteringCount || 0)
-                            ),
-                          },
-                        ]}
-                        type="bar"
-                        width={width}
-                        height={height}
-                      />
-                    )}
-                  </ChartZoomPanel>
-                </div>
+                <Chart
+                  options={chatteringDetailOptions}
+                  series={[
+                    {
+                      name: 'Chatter cycles',
+                      data: shiftChattering.map((item) =>
+                        Number(item.chatteringCount || 0)
+                      ),
+                    },
+                  ]}
+                  type="bar"
+                  height={Math.max(240, shiftChattering.length * 28)}
+                />
               ) : (
                 <EmptyState
                   message="No chattering sources for selected shift"
