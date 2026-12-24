@@ -15,12 +15,17 @@ import {
   getAlarmKpiReport,
   getPlantAreaConsole,
   getCollectors,
+  getShiftWiseAlarmSummaryReport,
 } from './reportApi';
-import type { PlantAreaConsole, Collector } from './reportApi';
+import type {
+  PlantAreaConsole,
+  Collector,
+  ShiftWiseReportData,
+} from './reportApi';
 
 // re-exported so reportsPage.tsx only ever imports from this file
 export { getPlantAreaConsole, getCollectors };
-export type { PlantAreaConsole, Collector };
+export type { PlantAreaConsole, Collector, ShiftWiseReportData };
 
 /* ================================================================== */
 /* 1. TYPES */
@@ -34,7 +39,8 @@ export type ReportType =
   | 'alarmRate'
   | 'alarmPriorityDistribution'
   | 'kpiSummary'
-  | 'allTagReport';
+  | 'allTagReport'
+  | 'shiftWiseAlarmSummary';
 
 export type PeriodType = 'daily' | 'weekly' | 'monthly' | 'custom';
 
@@ -184,7 +190,9 @@ export type ReportDataOf<T extends ReportType> = T extends 'top10BadActors'
               ? KpiReportData
               : T extends 'allTagReport'
                 ? AllTagItem[]
-                : never;
+                : T extends 'shiftWiseAlarmSummary'
+                  ? ShiftWiseReportData
+                  : never;
 
 export interface Column<T> {
   key: keyof T;
@@ -263,6 +271,12 @@ export const REPORT_TYPES: ReportTypeConfig[] = [
     actionName: 'AllTagReport',
     supportsLocationFilter: true,
     periods: ['daily', 'weekly', 'monthly', 'custom'],
+  },
+  {
+    value: 'shiftWiseAlarmSummary',
+    label: 'Shift-wise Alarm Summary',
+    actionName: 'ShiftWiseAlarmSummary',
+    periods: ['daily'],
   },
 ];
 
@@ -444,6 +458,8 @@ export async function fetchReportData<T extends ReportType>(
 
     case 'allTagReport':
       return (await getAllTagReport(withLocation)) as ReportDataOf<T>;
+    case 'shiftWiseAlarmSummary':
+      return (await getShiftWiseAlarmSummaryReport(base)) as ReportDataOf<T>;
 
     default:
       throw new Error(`Unknown report type: ${reportType}`);

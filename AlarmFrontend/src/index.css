@@ -85,3 +85,41 @@
     background-color: rgb(254 226 226); /* red-100 */
   }
 }
+
+/* card format crital public dashboadr */
+@keyframes alarm-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes alarm-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(220, 38, 38, 0);
+  }
+}
+
+.alarm-card-in {
+  animation: alarm-in 0.35s ease-out;
+}
+.alarm-card-pulse {
+  animation:
+    alarm-in 0.35s ease-out,
+    alarm-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alarm-card-in,
+  .alarm-card-pulse {
+    animation: none;
+  }
+}

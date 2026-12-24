@@ -1,9 +1,10 @@
 // src/pages/AreaMaster.tsx
 import React, { useEffect, useMemo, useState, type FormEvent } from 'react';
-import Swal from 'sweetalert2';
 import { BiEdit, BiSolidTrash } from 'react-icons/bi';
 import { DataTable } from '../components/DataTable';
 import SelectDropdown from '../features/ui/SelectDropdown';
+import ConfirmDialog from '../features/ui/ConfirmDialog';
+import { ToastContainer, useToast } from '../features/ui/Toast';
 import { createCrudApi } from '../features/lib/createCrudApi';
 
 type Area = {
@@ -38,6 +39,9 @@ const AreaMaster: React.FC = () => {
   const areaApi = useMemo(() => createCrudApi('AreaMaster'), []);
   const plantApi = useMemo(() => createCrudApi('PlantMaster'), []);
 
+  // Toast notifications (success / error / warning)
+  const { toasts, showToast, removeToast } = useToast();
+
   const [areas, setAreas] = useState<Area[]>([]);
   const [plants, setPlants] = useState<Plant[]>([]);
   const [search, setSearch] = useState('');
@@ -57,8 +61,15 @@ const AreaMaster: React.FC = () => {
   const [editingId, setEditingId] = useState<number | null>(null);
 
   const [page, setPage] = useState(1);
-  const [sortKey, setSortKey] = useState<keyof Area>('areaName');
+  const [sortKey, setSortKey] = useState<keyof Area | undefined>(undefined);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  // Delete confirmation modal state
+  const [deleteTarget, setDeleteTarget] = useState<{
+    areaId: number;
+    areaName: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // ------------------------------------------------------------
   // GET BACKEND MESSAGE
@@ -108,6 +119,7 @@ const AreaMaster: React.FC = () => {
           ? responseData
           : [];
 
+      // DataTable needs an "id" field, so map areaId to id
       const areaList: Area[] = rawAreaList.map((area: any) => ({
         ...area,
         id: area.areaId,
@@ -121,7 +133,8 @@ const AreaMaster: React.FC = () => {
         'Something went wrong while fetching areas.'
       );
       setAreas([]);
-      Swal.fire('Warning', backendMessage, 'warning');
+      // Warning toast instead of Swal
+      showToast('warning', backendMessage);
     } finally {
       setListLoading(false);
     }
@@ -207,6 +220,7 @@ const AreaMaster: React.FC = () => {
       [name]: value,
     }));
 
+    // Live validation for the area name field
     if (name === 'areaName') {
       setErrors((prev) => ({
         ...prev,
@@ -215,6 +229,7 @@ const AreaMaster: React.FC = () => {
     }
   };
 
+  // Plant dropdown change handler
   const handlePlantChange = (opt: PlantOption | null) => {
     const value = opt ? opt.value : 0;
 
@@ -246,7 +261,7 @@ const AreaMaster: React.FC = () => {
   };
 
   // ------------------------------------------------------------
-  // EDIT - GET BY ID
+  // EDIT - GET BY ID (fills the form at the top of the page)
   // ------------------------------------------------------------
   const handleEdit = async (areaId: number) => {
     try {
@@ -259,7 +274,7 @@ const AreaMaster: React.FC = () => {
       const area: Area | null = res?.data?.data ?? res?.data ?? null;
 
       if (!area) {
-        Swal.fire('Error', 'Area details not found.', 'error');
+        showToast('error', 'Area details not found.');
         return;
       }
 
@@ -281,6 +296,7 @@ const AreaMaster: React.FC = () => {
       setIsEdit(true);
       setEditingId(actualAreaId);
 
+      // Scroll up so the user can see the edit form
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       console.error('Failed to load area:', err);
@@ -288,7 +304,7 @@ const AreaMaster: React.FC = () => {
         err,
         'Failed to load area details.'
       );
-      Swal.fire('Error', backendMessage, 'error');
+      showToast('error', backendMessage);
     } finally {
       setLoading(false);
     }
@@ -324,15 +340,11 @@ const AreaMaster: React.FC = () => {
         throw new Error(responseData.message || 'Failed to save area.');
       }
 
-      const successMessage =
-        responseData.message ||
-        (isEdit ? 'Area updated successfully.' : 'Area added successfully.');
+      const successMessage = isEdit
+        ? 'Area updated successfully.'
+        : 'Area added successfully.';
 
-      await Swal.fire(
-        isEdit ? 'Area Updated!' : 'Area Created!',
-        successMessage,
-        'success'
-      );
+      showToast('success', successMessage);
 
       resetForm();
       await fetchAreas();
@@ -343,7 +355,7 @@ const AreaMaster: React.FC = () => {
         err?.response?.data?.error ||
         err?.message ||
         'Failed to save area.';
-      Swal.fire('Error', backendMessage, 'error');
+      showToast('error', backendMessage);
     } finally {
       setLoading(false);
     }
@@ -352,39 +364,35 @@ const AreaMaster: React.FC = () => {
   // ------------------------------------------------------------
   // DELETE
   // ------------------------------------------------------------
-  const handleDelete = async (areaId: number, areaName: string) => {
-    const result = await Swal.fire({
-      title: 'Are you sure?',
-      html: `You want to delete area: <strong>${areaName}</strong>`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Yes',
-      cancelButtonText: 'Cancel',
-      customClass: {
-        confirmButton:
-          'bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded',
-        cancelButton:
-          'ms-2 bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded',
-      },
-    });
+  // Open the delete confirmation modal
+  const askDelete = (areaId: number, areaName: string) => {
+    setDeleteTarget({ areaId, areaName });
+  };
 
-    if (!result.isConfirmed) {
+  // Close the modal (ignored while the delete request is running)
+  const cancelDelete = () => {
+    if (!deleting) setDeleteTarget(null);
+  };
+
+  // Confirmed: call the delete API
+  const confirmDelete = async () => {
+    if (!deleteTarget) {
       return;
     }
 
+    const { areaId } = deleteTarget;
+
     try {
-      setLoading(true);
+      setDeleting(true);
 
       await areaApi.delete(
         `DeleteArea?areaId=${encodeURIComponent(String(areaId))}`
       );
 
-      await Swal.fire(
-        'Deleted',
-        'Area has been deleted successfully.',
-        'success'
-      );
+      setDeleteTarget(null);
+      showToast('success', 'Area has been deleted successfully.');
 
+      // If the deleted area was being edited, clear the form
       if (editingId === areaId) {
         resetForm();
       }
@@ -393,14 +401,15 @@ const AreaMaster: React.FC = () => {
     } catch (err: any) {
       console.error('Delete area failed:', err);
       const backendMessage = getBackendMessage(err, 'Delete failed.');
-      Swal.fire('Error', backendMessage, 'error');
+      setDeleteTarget(null);
+      showToast('error', backendMessage);
     } finally {
-      setLoading(false);
+      setDeleting(false);
     }
   };
 
   // ------------------------------------------------------------
-  // SEARCH
+  // SEARCH (client-side filter on area name and plant name)
   // ------------------------------------------------------------
   const filteredAreas = useMemo(() => {
     const searchTerm = search.trim().toLowerCase();
@@ -420,14 +429,25 @@ const AreaMaster: React.FC = () => {
   }, [areas, search, plantNameMap]);
 
   // ------------------------------------------------------------
-  // SORT
+  // SORT (only when the user clicks a column header)
   // ------------------------------------------------------------
   const sortedAreas = useMemo(() => {
+    // No column selected: keep the same order as the API response
+    if (!sortKey) {
+      return filteredAreas;
+    }
+
+    // The Plant Name column uses plantId, so sort it by the plant's name
+    const getValue = (area: Area) =>
+      sortKey === 'plantId'
+        ? (plantNameMap.get(area.plantId) ?? '')
+        : (area[sortKey] ?? '');
+
     const result = [...filteredAreas];
 
     result.sort((a, b) => {
-      const aValue = a[sortKey] ?? '';
-      const bValue = b[sortKey] ?? '';
+      const aValue = getValue(a);
+      const bValue = getValue(b);
 
       if (typeof aValue === 'number' && typeof bValue === 'number') {
         return sortOrder === 'asc' ? aValue - bValue : bValue - aValue;
@@ -442,7 +462,7 @@ const AreaMaster: React.FC = () => {
     });
 
     return result;
-  }, [filteredAreas, sortKey, sortOrder]);
+  }, [filteredAreas, sortKey, sortOrder, plantNameMap]);
 
   // ------------------------------------------------------------
   // PAGINATION
@@ -454,6 +474,7 @@ const AreaMaster: React.FC = () => {
     return sortedAreas.slice(startIndex, startIndex + PAGE_SIZE);
   }, [sortedAreas, page]);
 
+  // Keep the current page within the valid range
   useEffect(() => {
     if (page > totalPages) {
       setPage(totalPages);
@@ -473,15 +494,19 @@ const AreaMaster: React.FC = () => {
   };
 
   // ------------------------------------------------------------
-  // SORT HANDLER
+  // SORT HANDLER (asc -> desc -> original API order)
   // ------------------------------------------------------------
   const handleSort = (key: keyof Area) => {
-    if (sortKey === key) {
-      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
+    if (sortKey !== key) {
       setSortKey(key);
       setSortOrder('asc');
+    } else if (sortOrder === 'asc') {
+      setSortOrder('desc');
+    } else {
+      setSortKey(undefined);
+      setSortOrder('asc');
     }
+
     setPage(1);
   };
 
@@ -593,7 +618,7 @@ const AreaMaster: React.FC = () => {
               </div>
             )} */}
 
-            {/* BUTTON */}
+            {/* SUBMIT BUTTON */}
             <div className="flex items-end gap-2">
               <button
                 type="submit"
@@ -682,20 +707,22 @@ const AreaMaster: React.FC = () => {
                   accessor: 'actions',
                   render: (row: Area) => (
                     <div className="flex justify-center gap-1">
+                      {/* Edit fills the form above (no modal needed) */}
                       <button
                         type="button"
                         onClick={() => handleEdit(row.areaId)}
-                        disabled={loading}
+                        disabled={loading || deleting}
                         className="text-sky-600 hover:text-sky-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Edit area"
                       >
                         <BiEdit className="text-xl me-2" />
                       </button>
 
+                      {/* Delete opens the confirmation modal */}
                       <button
                         type="button"
-                        onClick={() => handleDelete(row.areaId, row.areaName)}
-                        disabled={loading}
+                        onClick={() => askDelete(row.areaId, row.areaName)}
+                        disabled={loading || deleting}
                         className="text-red-500 hover:text-red-700 disabled:text-gray-400 disabled:cursor-not-allowed"
                         title="Delete area"
                       >
@@ -718,6 +745,27 @@ const AreaMaster: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Delete confirmation modal */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete Area?"
+        message={
+          <>
+            Are you sure you want to delete{' '}
+            <strong className="text-gray-700">{deleteTarget?.areaName}</strong>?
+            This action cannot be undone.
+          </>
+        }
+        confirmText="Delete"
+        cancelText="Cancel"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
+
+      {/* Top-right toast notifications */}
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </>
   );
 };

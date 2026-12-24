@@ -10,16 +10,12 @@ import {
   Search,
   ShieldCheck,
   Siren,
-  Trash2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 
 import type { RootState } from '../app/store';
-import {
-  clearCriticalAlarms,
-  markAllCriticalRead,
-} from '../features/lib/criticalAlarmSlice';
+import { markAllCriticalRead } from '../features/lib/criticalAlarmSlice';
 import { criticalAlarmSignalRService } from '../features/lib/criticalAlarmSignalRService';
 import { useCriticalCollectorSubscription } from '../features/lib/useCriticalCollectorSubscription';
 
@@ -147,7 +143,6 @@ function SummaryCard({
 export default function CriticalTagDashboard() {
   const dispatch = useDispatch();
 
-  // NEW: live dashboard ni jem collector params URL mathi
   const [searchParams] = useSearchParams();
 
   const collectorIdParam = searchParams.get('collectorId');
@@ -333,16 +328,6 @@ export default function CriticalTagDashboard() {
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[12px] text-slate-700 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
             />
           </div>
-
-          <button
-            type="button"
-            onClick={() => dispatch(clearCriticalAlarms())}
-            disabled={alarms.length === 0}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Trash2 size={14} />
-            Clear
-          </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto">

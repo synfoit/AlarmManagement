@@ -7,6 +7,7 @@ import type {
   CriticalAlarm,
   CriticalConnectionState,
 } from './criticalAlarmModels';
+import { loadPersistedAlarms } from './criticalAlarmStorage';
 
 /** Memory control: aatla thi vadhare alarms store ma nahi rakhiye. */
 const MAX_ALARMS = 500;
@@ -21,7 +22,8 @@ interface CriticalAlarmState {
 }
 
 const initialState: CriticalAlarmState = {
-  alarms: [],
+  // Refresh pachhi pan alarms rahe e mate saved alarms thi shuru
+  alarms: loadPersistedAlarms().slice(0, MAX_ALARMS),
   unreadCount: 0,
   connectionState: 'Disconnected',
   lastUpdatedAt: null,
@@ -32,7 +34,7 @@ const criticalAlarmSlice = createSlice({
   initialState,
   reducers: {
     criticalAlarmsReceived(state, action: PayloadAction<CriticalAlarm[]>) {
-      // Duplicate (same sourceTable + id) skip - toastId jevu j
+      // Duplicate skip
       const seen = new Set(state.alarms.map((a) => a.id));
       const fresh = action.payload.filter((a) => {
         if (seen.has(a.id)) return false;
@@ -61,6 +63,7 @@ const criticalAlarmSlice = createSlice({
       state.unreadCount = 0;
     },
 
+    // Fakt logout par vaparay chhe
     clearCriticalAlarms(state) {
       state.alarms = [];
       state.unreadCount = 0;

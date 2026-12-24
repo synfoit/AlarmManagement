@@ -1,11 +1,19 @@
 // src/pages/alarmKPIDashboard.tsx
 
-import React, { useEffect, useMemo, useState, type JSX } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Chart from 'react-apexcharts';
 import type { ApexOptions } from 'apexcharts';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { createCrudApi } from '../features/lib/createCrudApi';
+import ChartZoomPanel from '../features/ui/ChartZoomPanel';
 
 /* ------------------------------------------------------------------ */
 /* API Response Types */
@@ -57,8 +65,14 @@ interface AlarmKpiResponse {
 const RESOURCE_NAME = 'AlarmKPI';
 const ACTION_NAME = 'GetAlarmKPI';
 
-/* Max number of time labels shown on Alarm Rate x-axis */
+/* Max number of time labels shown on Alarm Rate x-axis (at 100% zoom) */
 const ALARM_RATE_MAX_X_LABELS = 12;
+
+/* Height of every zoomable chart (the toolbar floats on the card's title row, so it takes no space) */
+const CHART_AREA_CLASS = 'h-[312px]';
+
+/* Zoom resizes the chart smoothly instead of re-animating every bar */
+const NO_DYNAMIC_ANIMATION = { enabled: false } as const;
 
 /* ------------------------------------------------------------------ */
 /* Priority Matchers */
@@ -133,6 +147,16 @@ const HERO_MATCHERS: {
 /* ------------------------------------------------------------------ */
 /* Helpers */
 /* ------------------------------------------------------------------ */
+
+/* Today in local time as yyyy-MM-dd (value format of <input type="date">) */
+function getTodayDate() {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+}
 
 function isPercentKpi(target: string) {
   return target.includes('%');
@@ -276,7 +300,7 @@ function SectionCard({
 }) {
   return (
     <div
-      className={`min-w-0 rounded-md border border-slate-200 bg-white p-4 shadow-sm ${className}`}
+      className={`relative min-w-0 rounded-md border border-slate-200 bg-white p-4 shadow-sm ${className}`}
     >
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-[16px] font-semibold text-slate-700">{title}</h2>
@@ -298,6 +322,9 @@ export default function AlarmKPIDashboard(): JSX.Element {
 
   const [data, setData] = useState<AlarmKpiResponse | null>(null);
 
+  /* Changes on every successful load -> charts start again at 100% zoom */
+  const [dataVersion, setDataVersion] = useState(0);
+
   const [loading, setLoading] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
@@ -312,27 +339,32 @@ export default function AlarmKPIDashboard(): JSX.Element {
   /* Single Date */
   /* -------------------------------------------------------------- */
 
-  const getTodayDate = () => {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-
-    return `${year}-${month}-${day}`;
-  };
-
   const [selectedDate, setSelectedDate] = useState(getTodayDate());
+
+  /* Latest request id -> ignore responses of older (stale) requests */
+  const requestIdRef = useRef(0);
 
   /* -------------------------------------------------------------- */
   /* Fetch API */
   /* -------------------------------------------------------------- */
 
-  async function fetchData() {
-    if (!selectedDate || !collectorId || !collectorName) {
+  const fetchData = useCallback(async () => {
+    // every call gets an id; only the latest one may update the state
+    const requestId = ++requestIdRef.current;
+
+    if (!collectorId || !collectorName) {
       setData(null);
+      setLoading(false);
       setError(
         'Collector is not selected. Please open the dashboard from the collector list.'
       );
+      return;
+    }
+
+    if (!selectedDate) {
+      // date input was cleared -> nothing to load
+      setLoading(false);
+      setError('Please select a date.');
       return;
     }
 
@@ -350,6 +382,9 @@ export default function AlarmKPIDashboard(): JSX.Element {
         `${ACTION_NAME}?${params.toString()}`
       );
 
+      // a newer request was started meanwhile -> drop this response
+      if (requestId !== requestIdRef.current) return;
+
       const json = res?.data;
 
       if (!json) {
@@ -357,7 +392,10 @@ export default function AlarmKPIDashboard(): JSX.Element {
       }
 
       setData(json);
+      setDataVersion((v) => v + 1);
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+
       console.error('AlarmKPI fetch failed:', err);
 
       setError(
@@ -366,21 +404,22 @@ export default function AlarmKPIDashboard(): JSX.Element {
 
       setData(null);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }
+  }, [Api, collectorId, collectorName, selectedDate]);
 
   /* -------------------------------------------------------------- */
-  /* Initial API Call */
+  /* Auto API Call                                                   */
+  /* Runs on first load AND whenever the collector or the date       */
+  /* changes. The Refresh button just calls fetchData again          */
+  /* (same date, fresh data).                                        */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
     fetchData();
-
-    // Refresh the dashboard whenever the collector changes.
-    // To load a different date, the user clicks the existing Refresh button.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collectorId, collectorName]);
+  }, [fetchData]);
 
   /* -------------------------------------------------------------- */
   /* Basic Data */
@@ -537,6 +576,17 @@ export default function AlarmKPIDashboard(): JSX.Element {
       },
 
       fontFamily: 'inherit',
+
+      // zoom is handled by ChartZoomPanel, not by Apex
+      zoom: {
+        enabled: false,
+      },
+
+      animations: {
+        enabled: true,
+        speed: 500,
+        dynamicAnimation: NO_DYNAMIC_ANIMATION,
+      },
     },
 
     colors: ['#2563EB'],
@@ -630,6 +680,11 @@ export default function AlarmKPIDashboard(): JSX.Element {
 
       fontFamily: 'inherit',
 
+      // zoom is handled by ChartZoomPanel, not by Apex
+      zoom: {
+        enabled: false,
+      },
+
       events: {
         animationEnd: () => {
           setShowChatteringLabels(true);
@@ -639,6 +694,7 @@ export default function AlarmKPIDashboard(): JSX.Element {
       animations: {
         enabled: true,
         speed: 800,
+        dynamicAnimation: NO_DYNAMIC_ANIMATION,
       },
     },
 
@@ -763,7 +819,11 @@ export default function AlarmKPIDashboard(): JSX.Element {
     [alarmRate]
   );
 
-  const alarmRateOptions: ApexOptions = {
+  /*
+   * Built as a function of the current chart width, so when the user
+   * zooms in, more time labels become visible on the x-axis.
+   */
+  const buildAlarmRateOptions = (chartWidth: number): ApexOptions => ({
     chart: {
       type: 'bar',
 
@@ -773,9 +833,15 @@ export default function AlarmKPIDashboard(): JSX.Element {
 
       fontFamily: 'inherit',
 
+      // zoom is handled by ChartZoomPanel, not by Apex
+      zoom: {
+        enabled: false,
+      },
+
       animations: {
         enabled: true,
         speed: 800,
+        dynamicAnimation: NO_DYNAMIC_ANIMATION,
       },
     },
 
@@ -831,12 +897,12 @@ export default function AlarmKPIDashboard(): JSX.Element {
       categories: alarmRate.map((item) => formatHourLabel(item.hourStart)),
 
       /*
-       * Limit how many time labels are drawn on the x-axis
-       * (about 12 in total) instead of one for every slot.
+       * About 12 labels at 100% zoom, more when the chart gets wider
+       * (roughly one label per 60px), never more than the slots we have.
        */
       tickAmount: Math.min(
         Math.max(alarmRate.length, 1),
-        ALARM_RATE_MAX_X_LABELS
+        Math.max(ALARM_RATE_MAX_X_LABELS, Math.floor(chartWidth / 60))
       ),
 
       labels: {
@@ -904,7 +970,7 @@ export default function AlarmKPIDashboard(): JSX.Element {
         formatter: (value: number) => `${value} alarms`,
       },
     },
-  };
+  });
 
   const alarmRateSeries = [
     {
@@ -924,7 +990,7 @@ export default function AlarmKPIDashboard(): JSX.Element {
       {/* HEADER */}
       {/* ======================================================== */}
 
-      <header className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 shadow-sm">
+      <header className="relative flex min-h-[56px] flex-wrap items-center justify-between gap-3 overflow-hidden rounded-md border border-slate-200 bg-white px-3 py-2 shadow-sm">
         {/* LEFT */}
         <div className="flex min-w-[220px] items-center gap-2">
           <div>
@@ -932,33 +998,58 @@ export default function AlarmKPIDashboard(): JSX.Element {
               Alarm KPI Dashboard
             </div>
 
-            <div className="text-[12px] text-slate-400">Daily Dashboard</div>
+            <div className="text-[12px] text-slate-400">
+              Daily Dashboard
+              {collectorName ? ` • ${collectorName}` : ''}
+            </div>
           </div>
         </div>
 
         {/* RIGHT */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <label className="text-[14px] text-slate-500">Date</label>
+            <label
+              htmlFor="alarm-kpi-date"
+              className="text-[14px] text-slate-500"
+            >
+              Date
+            </label>
 
+            {/* Changing the date loads the data automatically */}
             <input
+              id="alarm-kpi-date"
               type="date"
               value={selectedDate}
+              max={getTodayDate()}
               onChange={(e) => setSelectedDate(e.target.value)}
               className="h-9 rounded border border-slate-300 bg-white px-2 text-[14px] text-slate-700 outline-none transition focus:border-sky-500 focus:ring-1 focus:ring-sky-200"
             />
           </div>
 
+          {/* Reloads the SAME date (to get the latest alarms) */}
           <button
             type="button"
             onClick={fetchData}
             disabled={loading || !selectedDate}
+            aria-busy={loading}
+            title="Reload data for the selected date"
             className="flex h-9 items-center gap-2 rounded bg-sky-600 px-3 text-[14px] font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             Refresh
           </button>
         </div>
+
+        {/* Thin loading bar (visible while any request is running) */}
+        {loading && (
+          <div
+            className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-sky-100"
+            role="progressbar"
+            aria-label="Loading alarm data"
+          >
+            <div className="h-full w-1/3 animate-pulse rounded bg-sky-500" />
+          </div>
+        )}
       </header>
 
       {/* ======================================================== */}
@@ -966,15 +1057,16 @@ export default function AlarmKPIDashboard(): JSX.Element {
       {/* ======================================================== */}
 
       {error && (
-        <div className="mt-3 border-b border-red-200 bg-red-50 px-5 py-2 text-[14px] text-red-700">
-          Failed to load alarm data
-          {error ? `: ${error}` : ''}. Showing "Data not available" until the
-          API responds.
+        <div
+          role="alert"
+          className="mt-3 border-b border-red-200 bg-red-50 px-5 py-2 text-[14px] text-red-700"
+        >
+          {error}
         </div>
       )}
 
       {/* ======================================================== */}
-      {/* LOADING */}
+      {/* LOADING (first load only) */}
       {/* ======================================================== */}
 
       {!error && loading && !hasData && (
@@ -985,9 +1077,16 @@ export default function AlarmKPIDashboard(): JSX.Element {
 
       {/* ======================================================== */}
       {/* MAIN */}
+      {/* Fades slightly while new data loads so the user sees the */}
+      {/* update is in progress without the layout jumping.        */}
       {/* ======================================================== */}
 
-      <main className="mt-3 flex-1 space-y-2 overflow-y-auto">
+      <main
+        aria-busy={loading}
+        className={`mt-3 flex-1 space-y-2 overflow-y-auto transition-opacity duration-200 ${
+          loading && hasData ? 'pointer-events-none opacity-60' : 'opacity-100'
+        }`}
+      >
         {/* ====================================================== */}
         {/* TOP KPI CARDS */}
         {/* ====================================================== */}
@@ -1107,34 +1206,54 @@ export default function AlarmKPIDashboard(): JSX.Element {
           </SectionCard>
 
           {/* ---------------------------------------------------- */}
-          {/* Top 10 Bad Actors */}
+          {/* Top 10 Bad Actors  (drag / toolbar zoom)             */}
           {/* ---------------------------------------------------- */}
 
           <SectionCard title="Top 10 Alarms/bad actors">
             {hasData && top10BadActors.length > 0 ? (
-              <Chart
-                options={top10Options}
-                series={top10Series}
-                type="bar"
-                height={Math.max(240, top10BadActors.length * 28)}
-              />
+              <ChartZoomPanel
+                key={`top10-${dataVersion}`}
+                axis="both"
+                title="Top 10 Alarms/bad actors"
+                className={CHART_AREA_CLASS}
+              >
+                {({ width, height }) => (
+                  <Chart
+                    options={top10Options}
+                    series={top10Series}
+                    type="bar"
+                    width={width}
+                    height={height}
+                  />
+                )}
+              </ChartZoomPanel>
             ) : (
               <EmptyState message="No alarm data available" height={250} />
             )}
           </SectionCard>
 
           {/* ---------------------------------------------------- */}
-          {/* Chattering Alarms */}
+          {/* Chattering Alarms  (drag / toolbar zoom)             */}
           {/* ---------------------------------------------------- */}
 
           <SectionCard title="Chattering Alarms">
             {hasData && chatteringAlarms.length > 0 ? (
-              <Chart
-                options={chatteringBarOptions}
-                series={chatteringBarSeries}
-                type="bar"
-                height={280}
-              />
+              <ChartZoomPanel
+                key={`chattering-${dataVersion}`}
+                axis="x"
+                title="Chattering Alarms"
+                className={CHART_AREA_CLASS}
+              >
+                {({ width, height }) => (
+                  <Chart
+                    options={chatteringBarOptions}
+                    series={chatteringBarSeries}
+                    type="bar"
+                    width={width}
+                    height={height}
+                  />
+                )}
+              </ChartZoomPanel>
             ) : (
               <EmptyState
                 message="No chattering alarms in range"
@@ -1258,17 +1377,27 @@ export default function AlarmKPIDashboard(): JSX.Element {
           </SectionCard>
 
           {/* ---------------------------------------------------- */}
-          {/* Alarm Rate */}
+          {/* Alarm Rate  (Ctrl + scroll to zoom)                   */}
           {/* ---------------------------------------------------- */}
 
           <SectionCard title="Alarm Rate" className="lg:col-span-5">
             {hasData && alarmRate.length > 0 ? (
-              <Chart
-                options={alarmRateOptions}
-                series={alarmRateSeries}
-                type="bar"
-                height={280}
-              />
+              <ChartZoomPanel
+                key={`rate-${dataVersion}`}
+                axis="x"
+                title="Alarm Rate"
+                className={CHART_AREA_CLASS}
+              >
+                {({ width, height }) => (
+                  <Chart
+                    options={buildAlarmRateOptions(width)}
+                    series={alarmRateSeries}
+                    type="bar"
+                    width={width}
+                    height={height}
+                  />
+                )}
+              </ChartZoomPanel>
             ) : (
               <EmptyState message="No alarm rate data available" height={250} />
             )}
